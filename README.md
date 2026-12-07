@@ -129,7 +129,7 @@ Projde všechny akce v `_Foto\<rok>\` a zjistí, které fotky sis vybral:
 Akce, kde nevybrané fotky nezůstaly, se přeskočí. Nad CLIP embeddingem se natrénuje logistická regrese
 a ověří se na akcích, které při tréninku neviděla.
 
-Každý trénink uloží **novou verzi** do `%LOCALAPPDATA%otosort\models\osobni\` (nic se nepřepisuje)
+Každý trénink uloží **novou verzi** do `%LOCALAPPDATA%\fotosort\models\osobni\` (nic se nepřepisuje)
 s výchozím názvem „Model N · datum“. Zapne se jen tehdy, když má AUC aspoň o 0,02 vyšší než LAION
 a nezachytí míň tvých vybraných fotek; jinak se uloží se štítkem „horší než LAION“ a třídění jede
 dál podle dosavadního modelu. Zapnutý model určuje pořadí fotek při třídění, absolutní pojistky
