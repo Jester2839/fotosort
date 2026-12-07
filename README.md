@@ -127,11 +127,16 @@ Projde všechny akce v `_Foto\<rok>\` a zjistí, které fotky sis vybral:
 - **nevybraná** = ostatní fotky z `_vyber` (a z kořene akce).
 
 Akce, kde nevybrané fotky nezůstaly, se přeskočí. Nad CLIP embeddingem se natrénuje logistická regrese
-a ověří se na akcích, které při tréninku neviděla. Uloží se jen tehdy, když má AUC aspoň o 0,02 vyšší
-než LAION a nezachytí míň tvých vybraných fotek (jinak se případný starý model odebere)
-(`%LOCALAPPDATA%\fotosort\models\osobni_vkus.pt`). Pak určuje pořadí fotek při třídění, absolutní
-pojistky (`VYBER_MIN_SCORE`, `SLABE_MAX_SCORE`) zůstávají na LAION. Smazáním souboru se vrátíš k LAION.
+a ověří se na akcích, které při tréninku neviděla.
 
-V okně je to panel „Osobní model“ na startu (Natrénovat / Natrénovat znovu / Vrátit se k LAION).
+Každý trénink uloží **novou verzi** do `%LOCALAPPDATA%otosort\models\osobni\` (nic se nepřepisuje)
+s výchozím názvem „Model N · datum“. Zapne se jen tehdy, když má AUC aspoň o 0,02 vyšší než LAION
+a nezachytí míň tvých vybraných fotek; jinak se uloží se štítkem „horší než LAION“ a třídění jede
+dál podle dosavadního modelu. Zapnutý model určuje pořadí fotek při třídění, absolutní pojistky
+(`VYBER_MIN_SCORE`, `SLABE_MAX_SCORE`) zůstávají na LAION.
+
+V okně je to panel „Osobní model“ na startu: seznam verzí, přepínač mezi nimi a LAION, přejmenování
+(klikni do názvu) a mazání (zapnutý model smazat nejde). Model ze starší verze Fotosortu se sám
+převede na verzi „Původní model“.
 Embeddingy se ukládají do cache, takže opakovaný `train` (např. po pár nových akcích) je rychlý.
 5 ★ se čtou jen ze souborů: v Lightroomu je nejdřív ulož (Ctrl+S), jinak jsou jen v katalogu.

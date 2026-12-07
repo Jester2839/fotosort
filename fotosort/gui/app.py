@@ -55,6 +55,7 @@ class Api:
             "lightroom": C.LIGHTROOM_EXE.exists(),
             "strictness": C.DEFAULT_STRICTNESS,
             "model": train.model_info(),
+            "models": train.list_models(),
         }
 
     def cards(self) -> list[dict]:
@@ -211,14 +212,27 @@ class Api:
         self._emit(type="stage", stage="train")
         result = train.run(self._root, _Reporter(self))
         pipeline._scorer = None  # další třídění načte nový (nebo žádný) osobní model
-        self._emit(type="done", train=result, model=train.model_info())
+        self._emit(type="done", train=result, model=train.model_info(), models=train.list_models())
 
-    def remove_model(self) -> dict:
+    def set_model(self, mid: str | None) -> dict:
+        """mid=None = LAION."""
+        return self._models(train.set_active, mid)
+
+    def rename_model(self, mid: str, name: str) -> dict:
+        return self._models(train.rename_model, mid, name)
+
+    def delete_model(self, mid: str) -> dict:
+        return self._models(train.delete_model, mid)
+
+    def _models(self, fn, *args) -> dict:
         if self._job and self._job.is_alive():
             return {"error": "Počkej, až doběhne úloha."}
-        train.remove_model()
-        pipeline._scorer = None
-        return {"ok": True}
+        try:
+            fn(*args)
+        except (ValueError, OSError) as exc:
+            return {"error": str(exc)}
+        pipeline._scorer = None  # další třídění načte nově zapnutý model
+        return {"model": train.model_info(), "models": train.list_models()}
 
     # --- aktualizace ------------------------------------------------------------------------
 

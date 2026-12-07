@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Protocol
 
 from . import config as C
-from . import cull, models
+from . import cull, models, train
 
 
 class Reporter(Protocol):
@@ -68,9 +68,9 @@ def prepare_scorer(rep: Reporter):
         return ai, _scorer
     try:
         weights = models.ensure(models.AESTHETIC_MLP)
-        personal = models.MODEL_DIR / C.PERSONAL_MODEL
+        personal = train.model_info()
         rep.log("Načítám AI model (poprvé se stahuje asi 900 MB)…")
-        scorer = ai.Scorer(weights, C.CATEGORIES, personal_weights=personal if personal.exists() else None)
+        scorer = ai.Scorer(weights, C.CATEGORIES, personal_weights=train.active_path())
     except Exception as exc:
         rep.log(f"AI model se nepodařilo načíst ({type(exc).__name__}: {exc}). Pokračuju bez AI.", "warn")
         return None, None
@@ -80,7 +80,7 @@ def prepare_scorer(rep: Reporter):
     else:
         rep.log("Běžím na CPU (torch nevidí NVIDIA GPU) – bude to pomalejší. Viz README.", "warn")
     if scorer.personal:
-        rep.log("Pořadí fotek určuje tvůj osobní model (python -m fotosort train).")
+        rep.log(f"Pořadí fotek určuje tvůj osobní model „{personal['name']}“.")
     _scorer = scorer
     return ai, scorer
 

@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import json
 import math
+import os
 import re
 from datetime import datetime
 from dataclasses import dataclass, field
@@ -170,31 +171,115 @@ def cross_validate(X, y, groups: list[int], lam: float) -> tuple[float, float]:
     return mean_metrics(per_event)
 
 
-def model_info() -> dict | None:
-    """Co je o uloženém modelu známo (bez torch), nebo None."""
+# --- uložené verze osobního modelu (models/osobni/<id>.pt + .json, aktivní v aktivni.json) ---
+
+def _dir() -> Path:
     from . import models
 
-    meta = (models.MODEL_DIR / C.PERSONAL_MODEL).with_suffix(".json")
-    if not (models.MODEL_DIR / C.PERSONAL_MODEL).exists():
-        return None
+    return models.MODEL_DIR / C.PERSONAL_DIR
+
+
+def _read_json(path: Path) -> dict:
     try:
-        return json.loads(meta.read_text(encoding="utf-8"))
+        return json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return {}
 
 
-def remove_model() -> bool:
+def _write_json(path: Path, data: dict) -> None:
+    path.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+
+
+def _migrate() -> None:
+    """Model ze starší verze (jeden osobni_vkus.pt) se stane první verzí a zůstane zapnutý."""
     from . import models
 
-    target = models.MODEL_DIR / C.PERSONAL_MODEL
-    existed = target.exists()
-    target.unlink(missing_ok=True)
-    target.with_suffix(".json").unlink(missing_ok=True)
-    return existed
+    old = models.MODEL_DIR / C.PERSONAL_MODEL
+    if not old.exists():
+        return
+    d = _dir()
+    d.mkdir(parents=True, exist_ok=True)
+    meta = _read_json(old.with_suffix(".json"))
+    meta.setdefault("name", "Původní model")
+    meta.setdefault("better", True)  # starý se ukládal, jen když porazil LAION
+    os.replace(old, d / "puvodni.pt")
+    _write_json(d / "puvodni.json", meta)
+    old.with_suffix(".json").unlink(missing_ok=True)
+    if not (d / C.PERSONAL_ACTIVE).exists():
+        set_active("puvodni")
+
+
+def _valid(mid: str | None) -> bool:
+    return bool(mid) and "/" not in mid and "\\" not in mid and ".." not in mid and (_dir() / f"{mid}.pt").exists()
+
+
+def active_id() -> str | None:
+    """Id zapnutého osobního modelu, nebo None = LAION."""
+    _migrate()
+    mid = _read_json(_dir() / C.PERSONAL_ACTIVE).get("id")
+    return mid if _valid(mid) else None
+
+
+def active_path() -> Path | None:
+    mid = active_id()
+    return _dir() / f"{mid}.pt" if mid else None
+
+
+def set_active(mid: str | None) -> None:
+    """None = vrátit se k LAION."""
+    if mid is not None and not _valid(mid):
+        raise ValueError(f"Model {mid} neexistuje.")
+    _dir().mkdir(parents=True, exist_ok=True)
+    _write_json(_dir() / C.PERSONAL_ACTIVE, {"id": mid})
+
+
+def list_models() -> list[dict]:
+    """Všechny uložené verze, nejnovější první. Bez torch."""
+    _migrate()
+    d = _dir()
+    if not d.is_dir():
+        return []
+    act = active_id()
+    out = [{**_read_json(pt.with_suffix(".json")), "id": pt.stem, "active": pt.stem == act}
+           for pt in d.glob("*.pt")]
+    for m in out:
+        m.setdefault("name", m["id"])
+    return sorted(out, key=lambda m: (m.get("date") or "", m["id"]), reverse=True)
+
+
+def model_info() -> dict | None:
+    """Metadata zapnutého modelu, nebo None (třídí LAION)."""
+    return next((m for m in list_models() if m["active"]), None)
+
+
+def rename_model(mid: str, name: str) -> None:
+    if not _valid(mid):
+        raise ValueError(f"Model {mid} neexistuje.")
+    meta_path = _dir() / f"{mid}.json"
+    meta = _read_json(meta_path)
+    meta["name"] = name.strip() or meta.get("name") or mid
+    _write_json(meta_path, meta)
+
+
+def delete_model(mid: str) -> None:
+    """Zapnutý model se smazat nedá, nejdřív přepni jinam."""
+    if not _valid(mid):
+        raise ValueError(f"Model {mid} neexistuje.")
+    if mid == active_id():
+        raise ValueError("Zapnutý model nejde smazat. Nejdřív přepni na jiný nebo na LAION.")
+    (_dir() / f"{mid}.pt").unlink()
+    (_dir() / f"{mid}.json").unlink(missing_ok=True)
+
+
+def default_name(when: datetime) -> str:
+    return f"Model {len(list_models()) + 1} · {when.day}. {when.month}. {when.year} {when:%H:%M}"
 
 
 def run(root: Path, rep) -> dict:
-    """Natrénuje a ověří model. Vrací souhrn pro CLI/GUI; "saved" říká, jestli se model používá."""
+    """Natrénuje a ověří model. Vrací souhrn pro CLI/GUI.
+
+    Každý dokončený trénink uloží novou verzi ("saved"); zapne ji ("active") jen tehdy, když porazí LAION.
+    """
     import torch
 
     from . import models, pipeline
@@ -273,15 +358,23 @@ def run(root: Path, rep) -> dict:
                   laion_auc=laion_auc, laion_recall=laion_rec, auc=my_auc, recall=my_rec, share=share,
                   date=datetime.now().isoformat(timespec="minutes"))
     rep.progress("fit", 1, 1, "")
-    if my_auc < laion_auc + MIN_GAIN or my_rec < laion_rec:
-        removed = remove_model()  # starý model (třeba z volnějšího pravidla) by třídění jen zhoršoval
-        rep.log("Tvůj model není znatelně lepší než LAION, nepoužiju ho. Třídění jede dál podle LAION."
-                + (" Předchozí osobní model jsem odebral." if removed else ""), "warn")
-        return result
-    target = models.MODEL_DIR / C.PERSONAL_MODEL
+    when = datetime.now()
+    better = my_auc >= laion_auc + MIN_GAIN and my_rec >= laion_rec
+    mid = when.strftime("%Y%m%d_%H%M%S")
+    result.update(id=mid, name=default_name(when), better=better)
     head = fit(X, y, best)
-    torch.save({"state": head.state_dict()}, target)
-    target.with_suffix(".json").write_text(json.dumps(result, ensure_ascii=False), encoding="utf-8")
+    _dir().mkdir(parents=True, exist_ok=True)
     result["saved"] = True
-    rep.log("✓ Uloženo. Další třídění použije tvůj model.")
+    torch.save({"state": head.state_dict()}, _dir() / f"{mid}.pt")
+    _write_json(_dir() / f"{mid}.json", result)
+    if better:
+        set_active(mid)
+        result["active"] = True
+        rep.log(f"✓ Uloženo jako „{result['name']}“ a zapnuto. Další třídění ho použije.")
+    else:
+        prev = model_info()
+        result["active"] = False
+        rep.log(f"Uloženo jako „{result['name']}“, ale nezapnul jsem ho: není znatelně lepší než LAION. "
+                f"Třídění jede dál podle {'modelu „' + prev['name'] + '“' if prev else 'LAION'}. "
+                "Zapnout ho můžeš ručně v okně.", "warn")
     return result

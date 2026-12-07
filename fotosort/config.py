@@ -93,4 +93,7 @@ CATEGORY_MIN_PROB = 0.30
 # Ostatní fotky z _vyber té akce jsou „nevybrané“. Akce bez nevybraných fotek se přeskočí.
 EDITED_SUBFOLDER = "_upraveno"
 NARROW_SUBFOLDER = "uzke"
-PERSONAL_MODEL = "osobni_vkus.pt"  # v %LOCALAPPDATA%\fotosort\models; smazáním se vrátíš k LAION
+# Verze osobního modelu: %LOCALAPPDATA%\fotosort\models\osobni\<id>.pt + .json; zapnutá je v aktivni.json.
+PERSONAL_DIR = "osobni"
+PERSONAL_ACTIVE = "aktivni.json"
+PERSONAL_MODEL = "osobni_vkus.pt"  # jediný model ze starší verze; při startu se převede na první verzi

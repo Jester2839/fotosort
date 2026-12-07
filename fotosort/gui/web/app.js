@@ -64,7 +64,7 @@ window.fs = {
     else if (e.type === "progress") { j.stage = e.stage; j.done = e.done; j.total = e.total; j.name = e.name; }
     else if (e.type === "log") { j.log.push(e); }
     else if (e.type === "done") { S.results = e; S.job = null;
-      if (e.train) { S.init.model = e.model; go("trained"); } else go("done"); return; }
+      if (e.train) { S.init.model = e.model; S.init.models = e.models; go("trained"); } else go("done"); return; }
     else if (e.type === "cancelled") { S.job = null; toast("Zrušeno. Nic se nepřesunulo; už zkopírované soubory zůstaly."); go("start"); return; }
     else if (e.type === "error") { j.error = e.msg; }
     if (S.screen === "progress") renderProgress();
@@ -135,21 +135,45 @@ function updateHtml() {
 }
 
 function modelHtml() {
-  const m = S.init.model, ai = S.init.ai;
-  const status = m
-    ? m.photos == null ? "Pořadí fotek při třídění určuje tvůj model. Údaje o tréninku chybí – natrénuj znovu, ať je vidíš."
-    : `Pořadí fotek při třídění určuje tvůj model. Natrénovaný ${m.date ? esc(new Date(m.date).toLocaleDateString("cs-CZ")) : ""}
-       na ${n(m.photos)} fotkách z ${n(m.trained_events)} akcí · AUC ${dec(m.auc)} (LAION ${dec(m.laion_auc)})`
+  const m = S.init.model, list = S.init.models || [], ai = S.init.ai;
+  const meta = (x) => [x.date ? new Date(x.date).toLocaleDateString("cs-CZ") : "",
+    x.photos != null ? `${n(x.photos)} fotek z ${n(x.trained_events)} akcí` : "",
+    x.auc != null ? `AUC ${dec(x.auc)} (LAION ${dec(x.laion_auc)})` : ""].filter(Boolean).join(" · ");
+  const status = m ? `Pořadí fotek při třídění určuje model „${esc(m.name)}“.`
     : "Pořadí fotek teď určuje obecný model LAION. Fotosort se může naučit tvůj výběr z exportů v _upraveno, ze složek _vyber\\uzke a z 5 ★.";
+  const rows = list.length ? `<div class="models" role="radiogroup" aria-label="Který model určuje pořadí">
+    <div class="mrow"><input type="radio" name="model" data-model="" id="m-laion" ${m ? "" : "checked"}>
+      <label for="m-laion" class="mname">LAION (obecný)</label><span class="meta">bez tréninku, stejný pro všechny</span></div>
+    ${list.map((x) => `<div class="mrow">
+      <input type="radio" name="model" data-model="${esc(x.id)}" ${x.active ? "checked" : ""} aria-label="Použít ${esc(x.name)}">
+      <input type="text" data-rename="${esc(x.id)}" value="${esc(x.name)}" aria-label="Název modelu">
+      <span class="meta">${esc(meta(x))}</span>
+      ${x.better === false ? '<span class="pill warn">horší než LAION</span>' : ""}
+      <button class="btn ghost" data-act="delete-model" data-id="${esc(x.id)}" data-name="${esc(x.name)}" ${x.active ? 'disabled title="Zapnutý model nejde smazat"' : ""}>Smazat</button></div>`).join("")}
+    </div>` : "";
   return `<section class="panel">
     <div class="row" style="justify-content:space-between"><h2>Osobní model (tvůj vkus)</h2>
-      ${m ? '<span class="pill good">Používá se</span>' : '<span class="pill neutral">Nenatrénovaný</span>'}</div>
+      ${m ? '<span class="pill good">Používá se tvůj model</span>' : '<span class="pill neutral">Používá se LAION</span>'}</div>
     <p class="small">${status}</p>
+    ${rows}
     <div class="row">
-      <button class="btn ${m ? "" : "primary"}" data-act="train" ${ai ? "" : "disabled"}>${m ? "Natrénovat znovu" : "Natrénovat"}</button>
-      ${m ? '<button class="btn ghost" data-act="remove-model">Vrátit se k LAION</button>' : ""}
-      <span class="small">${ai ? "Poprvé pár minut, další trénink je rychlý (embeddingy jsou v cache)." : "Vyžaduje AI (viz README)."}</span>
+      <button class="btn ${list.length ? "" : "primary"}" data-act="train" ${ai ? "" : "disabled"}>${list.length ? "Natrénovat nový model" : "Natrénovat"}</button>
+      <span class="small">${ai ? "Starší modely zůstanou, nový se zapne jen když je lepší než LAION." : "Vyžaduje AI (viz README)."}</span>
     </div></section>`;
+}
+
+function deleteModelDialog(id, name) {
+  modal(`<div class="dialog" role="alertdialog" aria-modal="true" aria-labelledby="dlg-t" aria-describedby="dlg-d">
+    <h2 id="dlg-t">Smazat model „${esc(name)}“?</h2>
+    <p id="dlg-d">Model se smaže natrvalo. Fotky ani ostatní modely se nezmění, a když ho budeš chtít zpátky, stačí natrénovat znovu.</p>
+    <div class="row"><button class="btn" data-act="close-modal">Nechat</button>
+      <button class="btn danger-solid" data-act="do-delete-model" data-id="${esc(id)}">Smazat</button></div></div>`);
+}
+
+async function modelCall(method, ...args) {
+  const r = await call(method, ...args);
+  if (r) { S.init.model = r.model; S.init.models = r.models; }
+  return r;
 }
 
 // --- import ---------------------------------------------------------------------------------
@@ -350,14 +374,14 @@ function renderTrained() {
   const r = S.results.train;
   topbar({ back: "home", title: "Trénink osobního modelu", sub: `${n(r.usable)} z ${n(r.events)} akcí šlo použít` });
   const head = r.error ? ["Nenatrénováno", r.error, "bad"]
-    : r.saved ? ["Tvůj model se používá", "Na akcích, které při tréninku neviděl, vybírá líp než LAION. Další třídění ho použije.", "good"]
-    : ["Tvůj model jsem nepoužil", "Proti LAION nebyl znatelně lepší, takže třídění jede dál podle LAION. Víc dat (akcí, kde zůstaly i neupravené fotky) obvykle pomůže.", "warn"];
+    : r.active ? [`Model „${r.name}“ je uložený a zapnutý`, "Na akcích, které při tréninku neviděl, vybírá líp než LAION. Další třídění ho použije.", "good"]
+    : [`Model „${r.name}“ je uložený, ale nezapnul jsem ho`, "Proti LAION nebyl znatelně lepší, takže třídění jede dál podle dosavadního modelu. Na startu ho můžeš zapnout ručně. Víc dat (akcí, kde zůstaly i neupravené fotky) obvykle pomůže.", "warn"];
   const metrics = r.auc == null ? "" : `<section class="panel"><h2>Ověření na akcích, které model neviděl</h2>
     <div class="result"><div class="nums">
       <div class="num"><span class="k">Ukazatel</span><span class="h">AUC: šance, že tvoje vybraná fotka dostane vyšší skóre než nevybraná (0,5 = náhoda)</span>
         <span class="h">Kolik tvých vybraných by appka dala do horních ${pct0(r.share)}</span></div>
       <div class="num"><span class="k">LAION</span><span class="v">${dec(r.laion_auc)}</span><span class="h">${pct0(r.laion_recall)} tvých vybraných</span></div>
-      <div class="num"><span class="k ${r.saved ? "good" : ""}">Tvůj model</span><span class="v">${dec(r.auc)}</span><span class="h">${pct0(r.recall)} tvých vybraných</span></div>
+      <div class="num"><span class="k ${r.active ? "good" : ""}">Tvůj model</span><span class="v">${dec(r.auc)}</span><span class="h">${pct0(r.recall)} tvých vybraných</span></div>
     </div></div>
     <p class="small">${n(r.photos)} fotek z ${n(r.trained_events)} akcí, z toho ${n(r.positives)} vybraných.</p></section>`;
   const missed = r.exports - r.matched;
@@ -433,9 +457,10 @@ async function act(name, el) {
       break;
     }
     case "train": { const r = await call("start_train"); if (r) beginJob("train", 1); break; }
-    case "remove-model": {
-      const r = await call("remove_model");
-      if (r) { S.init.model = null; toast("Osobní model odebrán, třídění jede podle LAION.", true); render(); }
+    case "delete-model": deleteModelDialog(el.dataset.id, el.dataset.name); break;
+    case "do-delete-model": {
+      const r = await modelCall("delete_model", el.dataset.id); modal("");
+      if (r) { toast("Model smazán.", true); render(); }
       break;
     }
     case "update": {
@@ -461,8 +486,15 @@ document.addEventListener("input", (e) => {
     S.opts.strictness = +t.value; $("#strict-label").textContent = STRICT[t.value][0]; $("#strict-help").textContent = STRICT[t.value][1];
   }
 });
-document.addEventListener("change", (e) => {
-  const t = e.target; if (t.type !== "checkbox" || !t.dataset.opt) return;
+document.addEventListener("change", async (e) => {
+  const t = e.target;
+  if (t.dataset.model != null) {
+    const r = await modelCall("set_model", t.dataset.model || null);
+    if (r) toast(r.model ? `Třídění použije model „${r.model.name}“.` : "Třídění použije LAION.", true);
+    render(); return;
+  }
+  if (t.dataset.rename != null) { if (await modelCall("rename_model", t.dataset.rename, t.value)) render(); return; }
+  if (t.type !== "checkbox" || !t.dataset.opt) return;
   S.opts[t.dataset.opt] = t.checked;
   if (t.dataset.opt === "sort" && S.screen === "import") renderImportSide();
 });

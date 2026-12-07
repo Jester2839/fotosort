@@ -105,10 +105,35 @@ def test_run_end_to_end_random_clip(tmp_path, monkeypatch):
     text = "\n".join(logs)
     assert "spárováno s originálem 24" in text and "AUC" in text
     assert res["matched"] == 24 and "auc" in res
-    code = 0 if res["saved"] else 1
-    assert (code == 0) == (tmp_path / "models" / "osobni_vkus.pt").exists()
-    assert (code == 0) == (train.model_info() is not None)
+    assert res["saved"] and [m["id"] for m in train.list_models()] == [res["id"]]
+    assert res["active"] == (train.active_id() == res["id"]) == res["better"]
     assert (tmp_path / "models" / "train_embeddings.pt").exists()
-    if code == 0:  # uložený model jde načíst do Scoreru
-        s2 = ai.Scorer(None, None, pretrained=None, personal_weights=tmp_path / "models" / "osobni_vkus.pt")
-        assert s2.personal is not None
+    # uložená verze jde načíst do Scoreru, i když není zapnutá
+    s2 = ai.Scorer(None, None, pretrained=None, personal_weights=tmp_path / "models" / "osobni" / f"{res['id']}.pt")
+    assert s2.personal is not None
+
+
+def test_model_versions_switch_rename_delete_and_migrate(tmp_path, monkeypatch):
+    from fotosort import models
+
+    monkeypatch.setattr(models, "MODEL_DIR", tmp_path)
+    (tmp_path / "osobni_vkus.pt").write_bytes(b"x")  # model ze starší verze
+    (tmp_path / "osobni_vkus.json").write_text('{"auc": 0.7}', encoding="utf-8")
+    assert train.active_id() == "puvodni" and not (tmp_path / "osobni_vkus.pt").exists()
+    assert train.model_info()["name"] == "Původní model" and train.model_info()["auc"] == 0.7
+
+    (tmp_path / "osobni" / "20261207_120000.pt").write_bytes(b"x")
+    (tmp_path / "osobni" / "20261207_120000.json").write_text('{"date": "2026-12-07T12:00"}', encoding="utf-8")
+    assert [m["id"] for m in train.list_models()] == ["20261207_120000", "puvodni"]
+
+    train.set_active("20261207_120000")
+    train.rename_model("20261207_120000", "  Hory  ")
+    assert train.model_info()["name"] == "Hory"
+    with pytest.raises(ValueError):
+        train.delete_model("20261207_120000")  # zapnutý
+    train.delete_model("puvodni")
+    train.set_active(None)
+    assert train.model_info() is None and train.active_path() is None
+    assert [m["id"] for m in train.list_models()] == ["20261207_120000"]
+    with pytest.raises(ValueError):
+        train.set_active("../neco")
