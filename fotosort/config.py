@@ -87,3 +87,10 @@ CATEGORIES = {
 }
 # Když si CLIP není jistý ani jednou kategorií, fotka dostane „Ostatní“.
 CATEGORY_MIN_PROB = 0.30
+
+# --- Osobní model (python -m fotosort train) ---
+# Učí se z tvých starých akcí: dobrá = má export v _upraveno, leží v _vyber/uzke, nebo má v XMP 5 ★.
+# Ostatní fotky z _vyber té akce jsou „nevybrané“. Akce bez nevybraných fotek se přeskočí.
+EDITED_SUBFOLDER = "_upraveno"
+NARROW_SUBFOLDER = "uzke"
+PERSONAL_MODEL = "osobni_vkus.pt"  # v %LOCALAPPDATA%\fotosort\models; smazáním se vrátíš k LAION

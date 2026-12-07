@@ -1,0 +1,111 @@
+from datetime import datetime
+from pathlib import Path
+
+import pytest
+from PIL import Image
+
+from fotosort import cull, train, xmp
+from fotosort.analyze import Analysis
+from fotosort.media import Shot
+
+
+def jpg(path: Path, when: str = "2026:07:03 10:00:00", color=(120, 90, 60), size=(64, 48)) -> Path:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    img = Image.new("RGB", size, color)
+    exif = img.getexif()
+    exif.get_ifd(0x8769)[0x9003] = when
+    img.save(path, "JPEG", exif=exif)
+    return path
+
+
+def test_label_event_export_uzke_and_five_stars(tmp_path):
+    ev = tmp_path / "2026" / "260703_test"
+    v = ev / "_vyber"
+    jpg(v / "260703_100001_DSC00001.JPG", "2026:07:03 10:00:01")      # má export (podle čísla)
+    jpg(v / "260703_100002_DSC00002.JPG", "2026:07:03 10:00:02")      # má export (jen podle času)
+    jpg(v / "260703_100003_DSC00003.JPG", "2026:07:03 10:00:03")      # nevybraná
+    jpg(v / "uzke" / "DSC00004.JPG", "2026:07:03 10:00:04")           # v uzke
+    five = jpg(v / "DSC00005.JPG", "2026:07:03 10:00:05")             # 5 ★ v XMP
+    xmp.write([five], 5, [])
+    jpg(ev / "_upraveno" / "Norsko-DSC00001-Edit.jpg", "2026:07:03 10:00:01")
+    jpg(ev / "_upraveno" / "Norsko-12.jpg", "2026:07:03 10:00:02")
+    jpg(ev / "_ke_smazani" / "neostre" / "DSC00009.JPG")              # vyřazené se nepočítají
+
+    assert train.event_folders(tmp_path) == [ev]
+    labels = train.label_event(ev)
+    got = {s.stem[-8:]: l for s, l in zip(labels.shots, labels.labels)}
+    assert got == {"DSC00001": 1, "DSC00002": 1, "DSC00003": 0, "DSC00004": 1, "DSC00005": 1}
+    assert (labels.exports, labels.matched) == (2, 2) and labels.usable
+
+
+def test_match_exports_ambiguous_burst_is_skipped():
+    t = datetime(2026, 7, 3, 10, 0, 0)
+    burst = [Shot(f"DSC0000{i}", [Path(f"DSC0000{i}.JPG")], t) for i in range(3)]
+    export = Shot("Export-1", [Path("Export-1.jpg")], t)
+    assert train.match_exports(burst, [export]) == set()
+
+
+def test_metrics():
+    assert train.auc([3, 2, 1], [1, 0, 0]) == 1.0
+    assert train.auc([1, 2, 3], [1, 0, 0]) == 0.0
+    assert train.recall_top([5, 4, 3, 2, 1], [0, 1, 0, 0, 1], 0.4) == 0.5
+
+
+def test_cross_validate_learns_separable_taste():
+    torch = pytest.importorskip("torch")
+    g = torch.Generator().manual_seed(0)
+    taste = torch.randn(768, generator=g)
+    X = torch.nn.functional.normalize(torch.randn(1200, 768, generator=g), dim=-1)
+    y = (X @ taste > 0).float()
+    groups = [i // 200 for i in range(1200)]  # 6 akcí
+    auc, rec = train.cross_validate(X, y, groups, 1e-4)
+    assert auc > 0.8 and rec > 0.6
+
+
+def test_assign_ranks_by_personal_score_when_present():
+    t = datetime(2026, 7, 3)
+    verdicts = [cull.Verdict(Shot(f"DSC{i:05d}", [Path("x.JPG")], t), Analysis()) for i in range(10)]
+    # LAION řadí opačně než osobní model; rozhodnout má osobní model
+    scores = [cull.Score(6.0 - i / 10, personal=i / 10) for i in range(10)]
+    cull.assign(verdicts, scores, use_categories=False)
+    good = {v.shot.stem for v in verdicts if v.bucket == "good"}
+    assert good == {"DSC00009", "DSC00008", "DSC00007", "DSC00006"}
+    assert "tvůj vkus 90%" in next(v.note for v in verdicts if v.shot.stem == "DSC00009")
+
+
+@pytest.mark.slow
+def test_run_end_to_end_random_clip(tmp_path, monkeypatch):
+    """Celý `train` nad falešnou knihovnou: červené fotky vybrané, modré ne. CLIP má náhodné váhy."""
+    from fotosort import ai, models, pipeline
+
+    monkeypatch.setattr(models, "MODEL_DIR", tmp_path / "models")
+    (tmp_path / "models").mkdir()
+    scorer = ai.Scorer(aesthetic_weights=None, categories=None, pretrained=None)
+    monkeypatch.setattr(pipeline, "prepare_scorer", lambda rep: (ai, scorer))
+
+    for e in range(4):
+        ev = tmp_path / "lib" / "2026" / f"26070{e}_akce"
+        for i in range(10):
+            red = i < 6
+            when = f"2026:07:0{e + 1} 10:00:{i:02d}"
+            jpg(ev / "_vyber" / f"DSC{e}{i:04d}.JPG", when, (220, 20, 20) if red else (20, 20, 220), (400, 300))
+            if red:
+                jpg(ev / "_upraveno" / f"DSC{e}{i:04d}.jpg", when)
+
+    logs = []
+
+    class Rep:
+        def log(self, msg, level="info"):
+            logs.append(msg)
+
+        def progress(self, *a):
+            pass
+
+    code = train.run(tmp_path / "lib", Rep())
+    text = "\n".join(logs)
+    assert "spárováno s originálem 24" in text and "AUC" in text
+    assert (code == 0) == (tmp_path / "models" / "osobni_vkus.pt").exists()
+    assert (tmp_path / "models" / "train_embeddings.pt").exists()
+    if code == 0:  # uložený model jde načíst do Scoreru
+        s2 = ai.Scorer(None, None, pretrained=None, personal_weights=tmp_path / "models" / "osobni_vkus.pt")
+        assert s2.personal is not None

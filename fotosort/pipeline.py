@@ -68,8 +68,9 @@ def prepare_scorer(rep: Reporter):
         return ai, _scorer
     try:
         weights = models.ensure(models.AESTHETIC_MLP)
+        personal = models.MODEL_DIR / C.PERSONAL_MODEL
         rep.log("Načítám AI model (poprvé se stahuje asi 900 MB)…")
-        scorer = ai.Scorer(weights, C.CATEGORIES)
+        scorer = ai.Scorer(weights, C.CATEGORIES, personal_weights=personal if personal.exists() else None)
     except Exception as exc:
         rep.log(f"AI model se nepodařilo načíst ({type(exc).__name__}: {exc}). Pokračuju bez AI.", "warn")
         return None, None
@@ -78,6 +79,8 @@ def prepare_scorer(rep: Reporter):
         rep.log(f"GPU: {torch.cuda.get_device_name(0)}")
     else:
         rep.log("Běžím na CPU (torch nevidí NVIDIA GPU) – bude to pomalejší. Viz README.", "warn")
+    if scorer.personal:
+        rep.log("Pořadí fotek určuje tvůj osobní model (python -m fotosort train).")
     _scorer = scorer
     return ai, scorer
 

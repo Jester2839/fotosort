@@ -1,0 +1,241 @@
+"""Osobní model: z tvých starých akcí se naučí, které fotky si vybíráš.
+
+Labely bere jen ze souborů, katalog Lightroomu nepotřebuje:
+  vybraná = má export v _upraveno, leží v _vyber/uzke, nebo má v XMP 5 ★,
+  nevybraná = ostatní fotky z kořene akce a z _vyber.
+Akce, kde nevybrané fotky nezůstaly (smazané kvůli místu), se přeskočí: bez protipříkladů
+by se model naučil jen „tahle akce je dobrá“.
+
+Model je logistická regrese nad CLIP embeddingem, který appka počítá tak jako tak.
+Ukládá se jen tehdy, když na akcích, které při tréninku neviděl, řadí líp než LAION.
+"""
+
+from __future__ import annotations
+
+import math
+import re
+from dataclasses import dataclass
+from pathlib import Path
+
+from . import config as C
+from . import xmp
+from .media import Shot, collect_photos
+
+_DSC = re.compile(r"_?DSC\d+")
+_RATING = re.compile(rb'xmp:Rating(?:="|>)(\d)')
+LAMBDAS = (1e-4, 1e-3, 1e-2)  # síla regularizace; vybere se křížovou validací
+MIN_EVENTS, MIN_POSITIVES = 3, 20
+
+
+@dataclass
+class EventLabels:
+    folder: Path
+    shots: list[Shot]
+    labels: list[int]
+    exports: int = 0
+    matched: int = 0
+
+    @property
+    def usable(self) -> bool:
+        return 0 < sum(self.labels) < len(self.labels)
+
+
+def event_folders(root: Path) -> list[Path]:
+    """_Foto/<rok>/<akce>"""
+    return sorted(e for y in root.iterdir() if y.is_dir() and y.name.isdigit()
+                  for e in y.iterdir() if e.is_dir() and not e.name.startswith("_"))
+
+
+def _token(name: str) -> str | None:
+    m = _DSC.search(name.upper())
+    return m.group() if m else None
+
+
+def _five_stars(shot: Shot) -> bool:
+    try:
+        with xmp.target(shot.files).open("rb") as fh:
+            m = _RATING.search(fh.read(1 << 18))  # XMP je v JPG na začátku, sidecar je malý
+    except OSError:
+        return False
+    return bool(m) and m.group(1) == b"5"
+
+
+def match_exports(originals: list[Shot], exports: list[Shot]) -> set[int]:
+    """id() originálů, ke kterým existuje export. Párování podle DSC čísla v názvu, jinak podle času z EXIFu."""
+    by_token: dict[str, list[Shot]] = {}
+    by_time: dict = {}
+    for o in originals:
+        if t := _token(o.stem):
+            by_token.setdefault(t, []).append(o)
+        by_time.setdefault(o.taken, []).append(o)
+    hit: set[int] = set()
+    for e in exports:
+        t = _token(e.stem)
+        cands = by_token.get(t, []) if t else []
+        if len(cands) > 1:  # počítadlo Sony se přetočilo → rozhodne čas
+            cands = [o for o in cands if o.taken == e.taken]
+        if not cands and e.time_from == "exif":
+            cands = by_time.get(e.taken, [])
+        if len(cands) == 1:  # víc fotek ve stejné sekundě (dávka) = nejednoznačné, radši nic
+            hit.add(id(cands[0]))
+    return hit
+
+
+def label_event(folder: Path) -> EventLabels:
+    shots = collect_photos(folder, recursive=False)
+    if (folder / C.PHOTO_SUBFOLDER).is_dir():
+        shots += collect_photos(folder / C.PHOTO_SUBFOLDER)  # vč. _vyber/uzke
+    edited = folder / C.EDITED_SUBFOLDER
+    exports = collect_photos(edited) if edited.is_dir() else []
+    hit = match_exports(shots, exports)
+
+    def picked(s: Shot) -> bool:
+        parts = [p.lower() for p in s.files[0].parent.relative_to(folder).parts]
+        return id(s) in hit or C.NARROW_SUBFOLDER.lower() in parts or _five_stars(s)
+
+    shots.sort(key=lambda s: s.taken)
+    return EventLabels(folder, shots, [int(picked(s)) for s in shots], len(exports), len(hit))
+
+
+# --- metriky (v rámci akce, protože appka taky řadí v rámci akce) ---
+
+def auc(scores: list[float], labels: list[int]) -> float:
+    """Pravděpodobnost, že náhodná vybraná fotka má vyšší skóre než náhodná nevybraná."""
+    pos = [s for s, l in zip(scores, labels) if l]
+    neg = [s for s, l in zip(scores, labels) if not l]
+    wins = sum((p > n) + 0.5 * (p == n) for p in pos for n in neg)
+    return wins / (len(pos) * len(neg))
+
+
+def recall_top(scores: list[float], labels: list[int], share: float) -> float:
+    """Kolik tvých vybraných fotek by appka dala do výběru (horní podíl podle skóre)."""
+    k = math.ceil(len(scores) * share)
+    top = sorted(range(len(scores)), key=lambda i: scores[i], reverse=True)[:k]
+    return sum(labels[i] for i in top) / sum(labels)
+
+
+def mean_metrics(per_event: list[tuple[list[float], list[int]]]) -> tuple[float, float]:
+    share = C.STRICTNESS[C.DEFAULT_STRICTNESS][0]
+    a = [auc(s, l) for s, l in per_event]
+    r = [recall_top(s, l, share) for s, l in per_event]
+    return sum(a) / len(a), sum(r) / len(r)
+
+
+# --- trénink ---
+
+def fit(X, y, lam: float):
+    import torch
+
+    from .ai import personal_head
+
+    head = personal_head()
+    pos_weight = (len(y) - y.sum()) / y.sum()  # vybraných je málo, ať je model neignoruje
+    loss_fn = torch.nn.BCEWithLogitsLoss(pos_weight=pos_weight)
+    opt = torch.optim.LBFGS(head.parameters(), max_iter=300, line_search_fn="strong_wolfe")
+
+    def closure():
+        opt.zero_grad()
+        loss = loss_fn(head(X).squeeze(-1), y) + lam * head.weight.pow(2).sum()
+        loss.backward()
+        return loss
+
+    opt.step(closure)
+    return head.eval()
+
+
+def cross_validate(X, y, groups: list[int], lam: float) -> tuple[float, float]:
+    """Vždy se drží stranou celé akce: série skoro stejných snímků by jinak výsledek přikrášlily."""
+    import torch
+
+    n_events = max(groups) + 1
+    folds = min(5, n_events)
+    g = torch.tensor(groups)
+    per_event = []
+    for f in range(folds):
+        test = (g % folds) == f
+        head = fit(X[~test], y[~test], lam)
+        with torch.no_grad():
+            s = head(X).squeeze(-1)
+        for e in range(f, n_events, folds):
+            m = g == e
+            per_event.append((s[m].tolist(), y[m].int().tolist()))
+    return mean_metrics(per_event)
+
+
+def run(root: Path, rep) -> int:
+    import torch
+
+    from . import models, pipeline
+
+    events = [label_event(f) for f in event_folders(root)]
+    usable = [e for e in events if e.usable]
+    exports = sum(e.exports for e in events)
+    matched = sum(e.matched for e in events)
+    rep.log(f"Akce: {len(events)}, použitelných {len(usable)} "
+            f"(ostatní nemají vybrané i nevybrané fotky zároveň).")
+    rep.log(f"Exporty v {C.EDITED_SUBFOLDER}: {exports}, spárováno s originálem {matched}.")
+    if exports and matched < 0.8 * exports:
+        rep.log("Část exportů nejde spárovat s originálem (jiný název a chybí čas v EXIFu). "
+                "Ty fotky se počítají jako nevybrané.", "warn")
+    n_pos = sum(sum(e.labels) for e in usable)
+    if len(usable) < MIN_EVENTS or n_pos < MIN_POSITIVES:
+        rep.log(f"Na trénink je potřeba aspoň {MIN_EVENTS} použitelné akce a {MIN_POSITIVES} vybraných fotek "
+                f"(je {len(usable)} a {n_pos}). Neukládám nic.", "warn")
+        return 1
+
+    ai_mod, scorer = pipeline.prepare_scorer(rep)
+    if not scorer:
+        return 1
+
+    cache_path = models.MODEL_DIR / "train_embeddings.pt"
+    cache = torch.load(cache_path, weights_only=True) if cache_path.exists() else {}
+
+    def key(s: Shot) -> str:
+        st = s.files[0].stat()
+        return f"{s.files[0]}|{st.st_mtime_ns}|{st.st_size}"
+
+    todo = [s for e in usable for s in e.shots if key(s) not in cache]
+    done = 0
+    for e in usable:  # po akcích, ať přerušení nezahodí už spočítané
+        missing = [s for s in e.shots if key(s) not in cache]
+        if not missing:
+            continue
+        embs = ai_mod.embed_all(missing, scorer,
+                                lambda d, t, n, off=done: rep.progress("train", off + d, len(todo), n))
+        cache.update({key(s): v for s, v in zip(missing, embs) if v is not None})
+        done += len(missing)
+        torch.save(cache, cache_path)
+
+    rows, ys, groups, per_event_laion = [], [], [], []
+    for e in usable:
+        idx = [i for i, s in enumerate(e.shots) if key(s) in cache]
+        labels = [e.labels[i] for i in idx]
+        if not 0 < sum(labels) < len(labels):
+            continue
+        emb = torch.stack([cache[key(e.shots[i])] for i in idx])
+        laion = scorer.mlp(emb.to(scorer.device)).squeeze(-1).tolist()
+        per_event_laion.append((laion, labels))
+        rows.append(emb)
+        ys += labels
+        groups += [len(per_event_laion) - 1] * len(idx)
+    X, y = torch.cat(rows), torch.tensor(ys, dtype=torch.float32)
+
+    laion_auc, laion_rec = mean_metrics(per_event_laion)
+    results = {lam: cross_validate(X, y, groups, lam) for lam in LAMBDAS}
+    best = max(results, key=lambda lam: results[lam][0])
+    my_auc, my_rec = results[best]
+    share = C.STRICTNESS[C.DEFAULT_STRICTNESS][0]
+    rep.log(f"Fotky: {len(ys)} z {len(per_event_laion)} akcí, z toho {int(y.sum())} vybraných.")
+    rep.log("Ověření na akcích, které model při tréninku neviděl:")
+    rep.log(f"  {'':34}LAION   tvůj model")
+    rep.log(f"  {'AUC (0.5 = náhoda, 1 = dokonalé)':34}{laion_auc:.2f}    {my_auc:.2f}")
+    rep.log(f"  {f'tvých vybraných v horních {share:.0%}':34}{laion_rec:.0%}     {my_rec:.0%}")
+
+    target = models.MODEL_DIR / C.PERSONAL_MODEL
+    if my_auc <= laion_auc:
+        rep.log("Tvůj model není lepší než LAION, neukládám ho. Třídění zůstává beze změny.", "warn")
+        return 1
+    head = fit(X, y, best)
+    torch.save({"state": head.state_dict(), "photos": len(ys), "events": len(per_event_laion)}, target)
+    rep.log(f"✓ Uloženo do {target}. Další třídění použije tvůj model. Smazáním souboru se vrátíš k LAION.")
+    return 0

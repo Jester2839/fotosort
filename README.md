@@ -107,3 +107,21 @@ a do cache Hugging Face.
 pip install pytest
 python -m pytest            # test se skutečným CLIP modelem je pomalý (~1 min)
 ```
+
+## Osobní model (tvůj vkus)
+
+```
+python -m fotosort train
+```
+
+Projde všechny akce v `_Foto\<rok>\` a zjistí, které fotky sis vybral:
+- **vybraná** = má export v `_upraveno` (párování podle čísla `DSC…` v názvu, jinak podle času v EXIFu), leží v `_vyber\uzke`, nebo má v XMP 5 ★,
+- **nevybraná** = ostatní fotky z `_vyber` (a z kořene akce).
+
+Akce, kde nevybrané fotky nezůstaly, se přeskočí. Nad CLIP embeddingem se natrénuje logistická regrese
+a ověří se na akcích, které při tréninku neviděla. Uloží se jen tehdy, když řadí líp než LAION
+(`%LOCALAPPDATA%\fotosort\models\osobni_vkus.pt`). Pak určuje pořadí fotek při třídění, absolutní
+pojistky (`VYBER_MIN_SCORE`, `SLABE_MAX_SCORE`) zůstávají na LAION. Smazáním souboru se vrátíš k LAION.
+
+Embeddingy se ukládají do cache, takže opakovaný `train` (např. po pár nových akcích) je rychlý.
+5 ★ se čtou jen ze souborů: v Lightroomu je nejdřív ulož (Ctrl+S), jinak jsou jen v katalogu.

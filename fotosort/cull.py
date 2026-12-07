@@ -32,6 +32,7 @@ class Score:
     aesthetic: float | None
     category: str = ""
     category_prob: float = 0.0
+    personal: float | None = None  # 0–1 podle osobního modelu (train.py); None = není natrénovaný
 
 
 @dataclass
@@ -165,6 +166,7 @@ def assign(verdicts: list[Verdict], scores: list[Score], use_categories: bool,
            strictness: int = C.DEFAULT_STRICTNESS) -> None:
     """Rozdělí technicky OK fotky podle pořadí AI skóre v rámci focení (relativně, ne absolutně).
 
+    Pořadí určuje osobní model, když existuje, jinak LAION. Absolutní pojistky jsou vždy na LAION.
     `scores` jsou ve stejném pořadí jako verdikty.
     """
     top_share, bottom_share = C.STRICTNESS[strictness]
@@ -176,12 +178,14 @@ def assign(verdicts: list[Verdict], scores: list[Score], use_categories: bool,
         else:
             scored.append((v, s))
 
-    scored.sort(key=lambda vs: vs[0].score, reverse=True)
+    scored.sort(key=lambda vs: vs[0].score if vs[1].personal is None else vs[1].personal, reverse=True)
     n = len(scored)
     top = math.ceil(n * top_share)
     bottom = math.floor(n * bottom_share) if n >= 10 else 0  # u pár fotek nic nevyhazovat
     for rank, (v, s) in enumerate(scored):
         note = f"skóre {v.score:.2f}"
+        if s.personal is not None:
+            note += f" · tvůj vkus {s.personal:.0%}"
         if v.category:
             note += f" · {v.category} {s.category_prob:.0%}"
         if rank < top and v.score >= C.VYBER_MIN_SCORE:

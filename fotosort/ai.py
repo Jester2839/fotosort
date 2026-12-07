@@ -47,9 +47,14 @@ class AestheticMLP(nn.Module):
         return self.layers(x)
 
 
+def personal_head() -> nn.Linear:
+    """Osobní vkus: logistická regrese nad CLIP embeddingem (trénuje train.py)."""
+    return nn.Linear(768, 1)
+
+
 class Scorer:
     def __init__(self, aesthetic_weights: Path | None, categories: dict[str, list[str]] | None,
-                 pretrained: str | None = "openai"):
+                 pretrained: str | None = "openai", personal_weights: Path | None = None):
         import open_clip
 
         self.device = "cuda" if torch.cuda.is_available() else "cpu"
@@ -61,6 +66,12 @@ class Scorer:
         if aesthetic_weights:
             state = torch.load(aesthetic_weights, map_location=self.device, weights_only=True)
             self.mlp.load_state_dict(state)
+
+        self.personal = None
+        if personal_weights:
+            saved = torch.load(personal_weights, map_location=self.device, weights_only=True)
+            self.personal = personal_head().to(self.device).eval()
+            self.personal.load_state_dict(saved["state"])
 
         self.cat_names: list[str] = []
         self.cat_features = None
@@ -77,15 +88,21 @@ class Scorer:
             self.cat_features = torch.stack(feats)
 
     @torch.no_grad()
-    def score_images(self, images: list) -> list[Score]:
+    def embed(self, images: list) -> torch.Tensor:
         batch = torch.stack([self.preprocess(img) for img in images]).to(self.device)
         with torch.autocast(self.device, enabled=self.device == "cuda"):
             emb = self.model.encode_image(batch)
         emb = emb.float()
-        emb = emb / emb.norm(dim=-1, keepdim=True)
-        aesthetic = self.mlp(emb).squeeze(-1).tolist()
+        return emb / emb.norm(dim=-1, keepdim=True)
 
-        results = [Score(a) for a in aesthetic]
+    @torch.no_grad()
+    def score_embeddings(self, emb: torch.Tensor) -> list[Score]:
+        emb = emb.to(self.device)
+        aesthetic = self.mlp(emb).squeeze(-1).tolist()
+        personal = (torch.sigmoid(self.personal(emb)).squeeze(-1).tolist() if self.personal
+                    else [None] * len(aesthetic))
+
+        results = [Score(a, personal=p) for a, p in zip(aesthetic, personal)]
         if self.cat_features is not None:
             probs = (100.0 * emb @ self.cat_features.T).softmax(dim=-1)
             best_p, best_i = probs.max(dim=-1)
@@ -95,26 +112,34 @@ class Scorer:
         return results
 
 
-def score_all(shots: list[Shot], scorer: Scorer,
-              progress: Callable[[int, int, str], None] | None = None) -> list[Score]:
-    """Načítá náhledy ve vláknech a posílá je do modelu po dávkách."""
+def embed_all(shots: list[Shot], scorer: Scorer,
+              progress: Callable[[int, int, str], None] | None = None) -> list[torch.Tensor | None]:
+    """Načítá náhledy ve vláknech a posílá je do CLIPu po dávkách. None = náhled nejde načíst."""
     def load(shot: Shot):
         try:
             return load_preview(shot.files, CLIP_EDGE)
         except Exception:
             return None
 
-    results: list[Score] = []
+    results: list[torch.Tensor | None] = []
     with ThreadPoolExecutor(max_workers=4) as pool:
         for start in range(0, len(shots), BATCH):
             chunk = shots[start:start + BATCH]
             images = list(pool.map(load, chunk))
             ok = [(i, img) for i, img in enumerate(images) if img is not None]
-            scores = scorer.score_images([img for _, img in ok]) if ok else []
-            chunk_results = [Score(None) for _ in chunk]
-            for (i, _), sc in zip(ok, scores):
-                chunk_results[i] = sc
+            embs = scorer.embed([img for _, img in ok]).cpu() if ok else []
+            chunk_results: list[torch.Tensor | None] = [None] * len(chunk)
+            for (i, _), e in zip(ok, embs):
+                chunk_results[i] = e
             results.extend(chunk_results)
             if progress:
                 progress(min(start + BATCH, len(shots)), len(shots), chunk[-1].stem)
     return results
+
+
+def score_all(shots: list[Shot], scorer: Scorer,
+              progress: Callable[[int, int, str], None] | None = None) -> list[Score]:
+    embs = embed_all(shots, scorer, progress)
+    ok = [e for e in embs if e is not None]
+    scores = iter(scorer.score_embeddings(torch.stack(ok)) if ok else [])
+    return [next(scores) if e is not None else Score(None) for e in embs]
