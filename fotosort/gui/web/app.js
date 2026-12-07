@@ -24,10 +24,10 @@ const STRICT = {
 };
 const ICON = {
   back: '<svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg>',
-  logo: '<svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#0B1220" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="12" cy="12" r="3.5"/></svg>',
-  card: '<svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#7FB0FF" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3h9l4 4v14H6z"/><path d="M10 7v3M13 7v3M12 13v5M9.5 15.5L12 18l2.5-2.5"/></svg>',
-  folder: '<svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#E8B04A" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M8 13h8M12 9v8"/></svg>',
-  check: '<svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#7DDBA6" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l5 5L20 7"/></svg>',
+  logo: '<svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#141414" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="12" cy="12" r="3.5"/></svg>',
+  card: '<svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#818CF8" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3h9l4 4v14H6z"/><path d="M10 7v3M13 7v3M12 13v5M9.5 15.5L12 18l2.5-2.5"/></svg>',
+  folder: '<svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#D29922" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M8 13h8M12 9v8"/></svg>',
+  check: '<svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#3FB950" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l5 5L20 7"/></svg>',
   warn: '<svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex:none;margin-top:2px"><path d="M12 9v4M12 17h.01M10.3 3.9L1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/></svg>',
 };
 
@@ -102,10 +102,10 @@ function renderStart() {
       <p class="lead">AI fotky jen hrubě roztřídí. Nic se nemaže – vyřazené čekají ve složce _ke_smazani.</p></div>
     <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(300px,1fr))">
       <button class="mode" data-act="import" data-card="${esc(cards[0]?.path || "")}" ${cards.length ? "" : "disabled"}>
-        <span class="ico" style="background:#1e2e4d">${ICON.card}</span><b>Import z SD karty</b>
+        <span class="ico" style="background:var(--accent-ai-bg)">${ICON.card}</span><b>Import z SD karty</b>
         <span>Rozdělí fotky na akce podle dnů, vytvoří složky, zkopíruje s ověřením a rovnou roztřídí.</span></button>
       <button class="mode" data-act="pick-cull">
-        <span class="ico" style="background:#2a2620">${ICON.folder}</span><b>Roztřídit existující složku</b>
+        <span class="ico" style="background:var(--status-maybe-bg)">${ICON.folder}</span><b>Roztřídit existující složku</b>
         <span>Vybereš složku akce. Vyřazené se přesunou do _ke_smazani, zbytek do _vyber s hvězdičkami v XMP.</span></button>
     </div>
     ${modelHtml()}
