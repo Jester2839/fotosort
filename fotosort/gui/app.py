@@ -185,6 +185,12 @@ class Api:
         _summary_path(folder).write_text(json.dumps(summary, ensure_ascii=False), encoding="utf-8")
         return summary
 
+    def folder_state(self, folder: str) -> dict:
+        """Vybraná složka (i její _vyber) → složka akce a jestli je roztříděná."""
+        path = cull.event_folder(Path(folder))
+        return {"path": str(path), "name": path.name, "culled": cull.is_culled(path),
+                "results": _summary_path(path).exists()}
+
     def results(self, folder: str) -> dict:
         """Souhrn posledního třídění akce, ve stejném tvaru jako událost done."""
         try:

@@ -107,12 +107,13 @@ function renderStart() {
         <span>Rozdělí fotky na akce podle dnů, vytvoří složky a zkopíruje s ověřením. Třídění je volitelné.</span></button>
       <button class="mode" data-act="pick-cull">
         <span class="ico" style="background:var(--status-maybe-bg)">${ICON.folder}</span><b>Roztřídit existující složku</b>
-        <span>Vybereš složku akce. Vyřazené se přesunou do _ke_smazani, zbytek do _vyber s hvězdičkami v XMP.</span></button>
+        <span>Vybereš složku akce. Vyřazené se přesunou do _ke_smazani, zbytek do _vyber s hvězdičkami v XMP. U roztříděné ukážu výsledky, nebo třídění vrátíš.</span></button>
     </div>
     ${modelHtml()}
     <section style="display:flex;flex-direction:column;gap:12px">
       <div class="row" style="justify-content:space-between"><h2>Naposledy změněné akce</h2>
-        <span class="small">Knihovna: <span class="mono">${esc(root)}</span> · <button class="btn ghost" style="padding:4px 8px" data-act="root">Změnit…</button></span></div>
+        <span class="small">Knihovna: <span class="mono">${esc(root)}</span> · <button class="btn ghost" style="padding:4px 8px" data-act="root">Změnit…</button>
+          · <button class="btn ghost" style="padding:4px 8px" data-act="pick-cull" title="Akce, která v seznamu není: výsledky, vrácení nebo roztřídění">Jiná akce…</button></span></div>
       ${recent.length ? `<div class="list">${recent.map((r) => `<div class="item">
           <span class="n">${esc(r.name)}</span>
           <span class="small" title="Naposledy změněno">${esc(ago(r.modified))}</span>
@@ -438,6 +439,15 @@ function trashDialog(folder, count) {
       <button class="btn danger-solid" data-act="do-trash" data-path="${esc(folder)}">Přesunout do Koše</button></div></div>`);
 }
 
+function culledDialog(st) {
+  modal(`<div class="dialog" role="dialog" aria-modal="true" aria-labelledby="dlg-t" aria-describedby="dlg-d">
+    <h2 id="dlg-t">„${esc(st.name)}“ už je roztříděná</h2><p class="mono" style="overflow-wrap:anywhere">${esc(st.path)}</p>
+    <p id="dlg-d">Můžeš si prohlédnout výsledek${st.results ? "" : " (u třídění starší verzí se neuložil)"}, nebo třídění vrátit: fotky z _ke_smazani se vrátí zpátky a hvězdičky a klíčová slova od Fotosortu zmizí z XMP.</p>
+    <div class="row"><button class="btn" data-act="close-modal">Zavřít</button>
+      ${st.results ? `<button class="btn" data-act="results" data-path="${esc(st.path)}">Výsledky</button>` : ""}
+      <button class="btn primary" data-act="do-undo" data-path="${esc(st.path)}">Vrátit třídění</button></div></div>`);
+}
+
 function undoDialog(folder) {
   modal(`<div class="dialog" role="alertdialog" aria-modal="true" aria-labelledby="dlg-t" aria-describedby="dlg-d">
     <h2 id="dlg-t">Vrátit třídění?</h2><p class="mono" style="overflow-wrap:anywhere">${esc(folder)}</p>
@@ -455,7 +465,12 @@ async function act(name, el) {
     case "root": { const r = await call("choose_root"); if (r) { S.init.root = r.root; S.init.recent = r.recent; render(); } break; }
     case "open": call("open_path", el.dataset.path); break;
     case "lightroom": call("open_lightroom"); break;
-    case "pick-cull": { const f = await call("choose_folder"); if (f) cullDialog(f); break; }
+    case "pick-cull": {
+      const f = await call("choose_folder"); if (!f) break;
+      const st = await call("folder_state", f);
+      if (st) st.culled ? culledDialog(st) : cullDialog(st.path);
+      break;
+    }
     case "cull": cullDialog(el.dataset.path); break;
     case "cut": { const i = +el.dataset.i; S.cuts.has(i) ? S.cuts.delete(i) : S.cuts.add(i); renderImport(); refreshPreview(); break; }
     case "run-import": {
@@ -470,7 +485,7 @@ async function act(name, el) {
     case "cancel": el.disabled = true; el.textContent = "Ruším…"; call("cancel"); break;
     case "results": {
       const r = await call("results", el.dataset.path);
-      if (r) { S.results = S.lastCull = r; go("done"); } break;
+      if (r) { modal(""); S.results = S.lastCull = r; go("done"); } break;
     }
     case "last-cull": S.results = S.lastCull; go("done"); break;
     case "undo": undoDialog(el.dataset.path); break;
