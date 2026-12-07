@@ -13,8 +13,16 @@ pip install -r requirements.txt
 ## Aplikace (okno)
 
 ```
-python -m fotosort
+python -m fotosort            # spustí okno
+python -m fotosort zastupce   # jednou: zástupce Fotosort na ploše a ve Startu (bez konzole)
 ```
+
+Zástupce spouští `pythonw -m fotosort` přímo ze složky repozitáře, nic se nebuilduje.
+Výpisy a chyby okna jdou pak do `%LOCALAPPDATA%\fotosort\fotosort.log`.
+
+**Aktualizace:** při startu se appka podívá na GitHub (`git fetch`). Když je tam novější verze,
+nabídne „Aktualizovat a restartovat“: udělá `git pull --ff-only`, doinstaluje závislosti, pokud se
+změnily `requirements*.txt`, a spustí se znovu. Neuložené změny v kódu aktualizaci zablokují.
 
 Start → Import z karty (rozdělení na akce, názvy, kontrola místa) → průběh → hotovo.
 Druhá cesta: „Roztřídit existující složku“ (fotky z kořene akce přesune do `_vyber`; když už je akce v Lightroomu, nejdřív ji z katalogu odeber).
@@ -119,9 +127,11 @@ Projde všechny akce v `_Foto\<rok>\` a zjistí, které fotky sis vybral:
 - **nevybraná** = ostatní fotky z `_vyber` (a z kořene akce).
 
 Akce, kde nevybrané fotky nezůstaly, se přeskočí. Nad CLIP embeddingem se natrénuje logistická regrese
-a ověří se na akcích, které při tréninku neviděla. Uloží se jen tehdy, když řadí líp než LAION
+a ověří se na akcích, které při tréninku neviděla. Uloží se jen tehdy, když má AUC aspoň o 0,02 vyšší
+než LAION a nezachytí míň tvých vybraných fotek (jinak se případný starý model odebere)
 (`%LOCALAPPDATA%\fotosort\models\osobni_vkus.pt`). Pak určuje pořadí fotek při třídění, absolutní
 pojistky (`VYBER_MIN_SCORE`, `SLABE_MAX_SCORE`) zůstávají na LAION. Smazáním souboru se vrátíš k LAION.
 
+V okně je to panel „Osobní model“ na startu (Natrénovat / Natrénovat znovu / Vrátit se k LAION).
 Embeddingy se ukládají do cache, takže opakovaný `train` (např. po pár nových akcích) je rychlý.
 5 ★ se čtou jen ze souborů: v Lightroomu je nejdřív ulož (Ctrl+S), jinak jsou jen v katalogu.

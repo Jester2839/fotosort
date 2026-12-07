@@ -35,8 +35,10 @@ const S = {
   init: null, screen: "start",
   scan: null, scanError: "", cuts: new Set(), names: [], preview: null,
   opts: { sort: true, ai: true, categories: true, strictness: 2 },
-  job: null, results: null,
+  job: null, results: null, update: null, updating: false,
 };
+const pct0 = (x) => `${Math.round(x * 100)} %`;
+const dec = (x) => x.toFixed(2).replace(".", ",");
 
 // --- komunikace s Pythonem ------------------------------------------------------------------
 
@@ -61,7 +63,8 @@ window.fs = {
       if (e.stage === "analyze") j.eventIndex += 1; }
     else if (e.type === "progress") { j.stage = e.stage; j.done = e.done; j.total = e.total; j.name = e.name; }
     else if (e.type === "log") { j.log.push(e); }
-    else if (e.type === "done") { S.results = e; S.job = null; go("done"); return; }
+    else if (e.type === "done") { S.results = e; S.job = null;
+      if (e.train) { S.init.model = e.model; go("trained"); } else go("done"); return; }
     else if (e.type === "cancelled") { S.job = null; toast("Zrušeno. Nic se nepřesunulo; už zkopírované soubory zůstaly."); go("start"); return; }
     else if (e.type === "error") { j.error = e.msg; }
     if (S.screen === "progress") renderProgress();
@@ -92,6 +95,7 @@ function renderStart() {
         <button class="btn primary" data-act="import" data-card="${esc(c.path)}">Importovat</button></div>`).join("")
     : `<div class="note info">Vlož SD kartu – poznám ji podle složky DCIM.</div>`;
   $("#screen").innerHTML = `<main>
+    ${updateHtml()}
     ${banner}
     ${rootExists ? "" : `<div class="note warn">${ICON.warn}<span>Knihovna <span class="mono">${esc(root)}</span> neexistuje. Vytvoří se při prvním importu, nebo vyber jinou.</span></div>`}
     <div><h1>Co chceš udělat?</h1>
@@ -104,6 +108,7 @@ function renderStart() {
         <span class="ico" style="background:#2a2620">${ICON.folder}</span><b>Roztřídit existující složku</b>
         <span>Vybereš složku akce. Vyřazené se přesunou do _ke_smazani, zbytek do _vyber s hvězdičkami v XMP.</span></button>
     </div>
+    ${modelHtml()}
     <section style="display:flex;flex-direction:column;gap:12px">
       <div class="row" style="justify-content:space-between"><h2>Naposledy změněné akce</h2>
         <span class="small">Knihovna: <span class="mono">${esc(root)}</span> · <button class="btn ghost" style="padding:4px 8px" data-act="root">Změnit…</button></span></div>
@@ -116,6 +121,34 @@ function renderStart() {
         </div>`).join("")}</div>`
         : `<div class="note info">Zatím tu nejsou žádné akce.</div>`}
     </section></main>`;
+}
+
+function updateHtml() {
+  const u = S.update;
+  if (!u || !u.available) return "";
+  const list = (u.changes || []).map((c) => `<li>${esc(c)}</li>`).join("");
+  return `<div class="banner" role="status"><div class="t"><b>Je k dispozici nová verze Fotosortu</b>
+      <span>${n(u.available)} ${u.available === 1 ? "změna" : u.available < 5 ? "změny" : "změn"}. Stáhne se z GitHubu a appka se sama restartuje.</span>
+      ${list ? `<ul class="small" style="margin:8px 0 0;padding-left:18px">${list}</ul>` : ""}
+      ${u.blocked ? `<span style="display:block;margin-top:8px;color:var(--warn)">${esc(u.blocked)}</span>` : ""}</div>
+    <button class="btn primary" data-act="update" ${u.blocked || S.updating ? "disabled" : ""}>${S.updating ? "Aktualizuji…" : "Aktualizovat a restartovat"}</button></div>`;
+}
+
+function modelHtml() {
+  const m = S.init.model, ai = S.init.ai;
+  const status = m
+    ? `Pořadí fotek při třídění určuje tvůj model. Natrénovaný ${m.date ? esc(new Date(m.date).toLocaleDateString("cs-CZ")) : ""}
+       na ${n(m.photos)} fotkách z ${n(m.trained_events)} akcí · AUC ${dec(m.auc)} (LAION ${dec(m.laion_auc)})`
+    : "Pořadí fotek teď určuje obecný model LAION. Fotosort se může naučit tvůj výběr z exportů v _upraveno, ze složek _vyber\\uzke a z 5 ★.";
+  return `<section class="panel">
+    <div class="row" style="justify-content:space-between"><h2>Osobní model (tvůj vkus)</h2>
+      ${m ? '<span class="pill good">Používá se</span>' : '<span class="pill neutral">Nenatrénovaný</span>'}</div>
+    <p class="small">${status}</p>
+    <div class="row">
+      <button class="btn ${m ? "" : "primary"}" data-act="train" ${ai ? "" : "disabled"}>${m ? "Natrénovat znovu" : "Natrénovat"}</button>
+      ${m ? '<button class="btn ghost" data-act="remove-model">Vrátit se k LAION</button>' : ""}
+      <span class="small">${ai ? "Poprvé pár minut, další trénink je rychlý (embeddingy jsou v cache)." : "Vyžaduje AI (viz README)."}</span>
+    </div></section>`;
 }
 
 // --- import ---------------------------------------------------------------------------------
@@ -232,24 +265,26 @@ function refreshPreview(delay = 0) {
 
 // --- průběh ---------------------------------------------------------------------------------
 
-const STAGES = { copy: "Kopírování a ověření", analyze: "Technická kontrola", ai: "AI hodnocení", apply: "Přesun a zápis XMP" };
+const STAGES = { copy: "Kopírování a ověření", analyze: "Technická kontrola", ai: "AI hodnocení", apply: "Přesun a zápis XMP",
+  train: "Embeddingy fotek", fit: "Trénink a ověření" };
 
 function beginJob(kind, folders) {
-  S.job = { kind, stage: kind === "import" ? "copy" : "analyze", done: 0, total: 0, name: "", log: [], error: "",
+  S.job = { kind, stage: { import: "copy", train: "train" }[kind] || "analyze", done: 0, total: 0, name: "", log: [], error: "",
             eventIndex: 0, events: folders, folder: "" };
   go("progress");
 }
 
 function renderProgress() {
   const j = S.job; if (!j) return;
-  const order = j.kind === "import" && S.opts.sort ? ["copy", "analyze", "ai", "apply"]
+  const order = j.kind === "train" ? ["train", "fit"]
+              : j.kind === "import" && S.opts.sort ? ["copy", "analyze", "ai", "apply"]
               : j.kind === "import" ? ["copy"] : ["analyze", "ai", "apply"];
-  const steps = order.filter((s) => s !== "ai" || (S.opts.ai && S.init.ai));
+  const steps = j.kind === "train" ? order : order.filter((s) => s !== "ai" || (S.opts.ai && S.init.ai));
   const cur = steps.indexOf(j.stage);
   const pct = j.total ? Math.floor((j.done / j.total) * 100) : 0;
   const amount = j.stage === "copy" ? `${size(j.done)} z ${size(j.total)}` : j.total ? `${n(j.done)} z ${n(j.total)}` : "";
   const multi = j.events > 1 && j.stage !== "copy" ? ` · akce ${j.eventIndex} z ${j.events}` : "";
-  topbar({ title: j.kind === "import" ? "Import a třídění" : "Třídění", sub: (j.folder || "") + multi });
+  topbar({ title: { import: "Import a třídění", train: "Trénink osobního modelu" }[j.kind] || "Třídění", sub: (j.folder || "") + multi });
   $("#screen").innerHTML = `<main style="max-width:880px">
     ${j.error ? `<div class="note bad">${ICON.warn}<span>${esc(j.error)}</span></div><div><button class="btn" data-act="home">Zpět na start</button></div>` : `
     <section style="display:flex;flex-direction:column;gap:14px">
@@ -265,7 +300,7 @@ function renderProgress() {
         <div class="log" aria-live="polite">${j.log.length ? j.log.map((l) => `<span class="${l.level === "warn" ? "warn" : ""}">${esc(l.msg)}</span>`).join("") : '<span>Zatím nic.</span>'}</div></section>
     </div>
     ${j.error ? "" : `<div class="row"><button class="btn danger" data-act="cancel">Zrušit</button>
-      <span class="small">Zrušení nic nepřesune. Při importu zůstanou už zkopírované soubory a příště se přeskočí.</span></div>`}
+      <span class="small">${j.kind === "train" ? "Zrušení nic nezmění. Už spočítané embeddingy zůstanou v cache." : "Zrušení nic nepřesune. Při importu zůstanou už zkopírované soubory a příště se přeskočí."}</span></div>`}
   </main>`;
 }
 
@@ -308,6 +343,37 @@ function renderDone() {
     </section>
     <button class="btn" data-act="home">Zpět na start</button></aside>
   </div></main>`;
+}
+
+function renderTrained() {
+  const r = S.results.train;
+  topbar({ back: "home", title: "Trénink osobního modelu", sub: `${n(r.usable)} z ${n(r.events)} akcí šlo použít` });
+  const head = r.error ? ["Nenatrénováno", r.error, "bad"]
+    : r.saved ? ["Tvůj model se používá", "Na akcích, které při tréninku neviděl, vybírá líp než LAION. Další třídění ho použije.", "good"]
+    : ["Tvůj model jsem nepoužil", "Proti LAION nebyl znatelně lepší, takže třídění jede dál podle LAION. Víc dat (akcí, kde zůstaly i neupravené fotky) obvykle pomůže.", "warn"];
+  const metrics = r.auc == null ? "" : `<section class="panel"><h2>Ověření na akcích, které model neviděl</h2>
+    <div class="result"><div class="nums">
+      <div class="num"><span class="k">Ukazatel</span><span class="h">AUC: šance, že tvoje vybraná fotka dostane vyšší skóre než nevybraná (0,5 = náhoda)</span>
+        <span class="h">Kolik tvých vybraných by appka dala do horních ${pct0(r.share)}</span></div>
+      <div class="num"><span class="k">LAION</span><span class="v">${dec(r.laion_auc)}</span><span class="h">${pct0(r.laion_recall)} tvých vybraných</span></div>
+      <div class="num"><span class="k ${r.saved ? "good" : ""}">Tvůj model</span><span class="v">${dec(r.auc)}</span><span class="h">${pct0(r.recall)} tvých vybraných</span></div>
+    </div></div>
+    <p class="small">${n(r.photos)} fotek z ${n(r.trained_events)} akcí, z toho ${n(r.positives)} vybraných.</p></section>`;
+  const missed = r.exports - r.matched;
+  $("#screen").innerHTML = `<main style="max-width:880px">
+    <div class="note ${head[2] === "good" ? "info" : head[2]}">${head[2] === "good" ? "" : ICON.warn}<span><b>${esc(head[0])}.</b> ${esc(head[1])}</span></div>
+    ${metrics}
+    <section class="panel"><h2>Data</h2>
+      <div class="stats">
+        <div class="stat"><span>Akce celkem</span><b>${n(r.events)}</b></div>
+        <div class="stat"><span>Použitelné</span><b>${n(r.usable)}</b></div>
+        <div class="stat"><span>Exporty v _upraveno</span><b>${n(r.exports)}</b></div>
+        <div class="stat"><span>Spárované s originálem</span><b>${n(r.matched)}</b></div>
+      </div>
+      <p class="small">Použitelná je akce, kde zůstaly vybrané i nevybrané fotky. U akcí, kde jsi neupravené fotky smazal, není z čeho se učit, co nechceš.</p>
+      ${missed > 0 ? `<div class="note warn">${ICON.warn}<span>${n(missed)} exportů jsem nespároval s originálem – buď originál už neexistuje, nebo export nemá v názvu DSC číslo ani čas v EXIFu. Např.: <span class="mono">${(r.missed_examples || []).map(esc).join(", ")}</span></span></div>` : ""}
+    </section>
+    <div class="row"><button class="btn" data-act="home">Zpět na start</button></div></main>`;
 }
 
 // --- dialogy --------------------------------------------------------------------------------
@@ -365,6 +431,18 @@ async function act(name, el) {
         S.results.results = S.results.results.map((x) => x.folder === el.dataset.path ? { ...x, delete: 0, reasons: {} } : x); render(); }
       break;
     }
+    case "train": { const r = await call("start_train"); if (r) beginJob("train", 1); break; }
+    case "remove-model": {
+      const r = await call("remove_model");
+      if (r) { S.init.model = null; toast("Osobní model odebrán, třídění jede podle LAION.", true); render(); }
+      break;
+    }
+    case "update": {
+      S.updating = true; render();
+      const r = await call("apply_update");
+      if (r) toast("Aktualizováno, restartuji…", true); else { S.updating = false; render(); }
+      break;
+    }
     case "close-modal": modal(""); break;
   }
 }
@@ -389,7 +467,7 @@ document.addEventListener("change", (e) => {
 });
 
 function render() {
-  ({ start: renderStart, import: renderImport, progress: renderProgress, done: renderDone })[S.screen]();
+  ({ start: renderStart, import: renderImport, progress: renderProgress, done: renderDone, trained: renderTrained })[S.screen]();
 }
 
 // Karta se může připojit kdykoli – na startu se každé 3 s podíváme.
@@ -405,4 +483,6 @@ window.addEventListener("pywebviewready", async () => {
   S.opts.strictness = S.init.strictness;
   S.opts.ai = S.init.ai;
   render();
+  S.update = await window.pywebview.api.check_update().catch(() => null);  // git fetch trvá, start nečeká
+  if (S.screen === "start") render();
 });

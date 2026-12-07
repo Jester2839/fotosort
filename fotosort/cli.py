@@ -156,7 +156,8 @@ class CliReporter:
     def progress(self, stage: str, done: int, total: int, name: str) -> None:
         if stage != self.stage:
             print({"analyze": "Technická kontrola (ostrost, série, oči):", "ai": "\nAI hodnocení:",
-                   "train": "Počítám embeddingy (jen poprvé, pak se berou z cache):"}[stage])
+                   "train": "Počítám embeddingy (jen poprvé, pak se berou z cache):",
+                   "fit": "\nTrénink a ověření:"}[stage])
             self.stage = stage
         count_bar(done, total, name)
 
@@ -225,7 +226,20 @@ def cmd_cull(args: argparse.Namespace) -> int:
 def cmd_train(args: argparse.Namespace) -> int:
     from . import train
     print(f"Učím se z akcí v {args.root}\n")
-    return train.run(args.root, CliReporter())
+    return 0 if train.run(args.root, CliReporter()).get("saved") else 1
+
+
+def cmd_shortcut(args: argparse.Namespace) -> int:
+    from . import shortcut
+    try:
+        paths = shortcut.create()
+    except (OSError, RuntimeError) as exc:
+        print(f"Zástupce se nepodařilo vytvořit: {exc}")
+        return 1
+    print("✓ Fotosort teď spustíš jako aplikaci:")
+    for path in paths:
+        print(f"  {path}")
+    return 0
 
 
 def cmd_gui(args: argparse.Namespace) -> int:
@@ -260,6 +274,9 @@ def main(argv: list[str] | None = None) -> int:
     t = sub.add_parser("train", help="naučit AI tvůj vkus podle exportů v _upraveno starých akcí")
     t.add_argument("--root", type=Path, default=LIBRARY_ROOT, help="kořen knihovny fotek")
     t.set_defaults(func=cmd_train)
+
+    z = sub.add_parser("zastupce", help="vytvořit zástupce Fotosortu na ploše a ve Startu")
+    z.set_defaults(func=cmd_shortcut)
 
     g = sub.add_parser("gui", help="spustit okno aplikace (výchozí bez příkazu)")
     g.add_argument("--root", type=Path, default=LIBRARY_ROOT, help="kořen knihovny fotek")

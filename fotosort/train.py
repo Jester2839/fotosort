@@ -7,14 +7,16 @@ Akce, kde nevybrané fotky nezůstaly (smazané kvůli místu), se přeskočí: 
 by se model naučil jen „tahle akce je dobrá“.
 
 Model je logistická regrese nad CLIP embeddingem, který appka počítá tak jako tak.
-Ukládá se jen tehdy, když na akcích, které při tréninku neviděl, řadí líp než LAION.
+Ukládá se jen tehdy, když na akcích, které při tréninku neviděl, řadí znatelně líp než LAION.
 """
 
 from __future__ import annotations
 
+import json
 import math
 import re
-from dataclasses import dataclass
+from datetime import datetime
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from . import config as C
@@ -25,6 +27,7 @@ _DSC = re.compile(r"_?DSC\d+")
 _RATING = re.compile(rb'xmp:Rating(?:="|>)(\d)')
 LAMBDAS = (1e-4, 1e-3, 1e-2)  # síla regularizace; vybere se křížovou validací
 MIN_EVENTS, MIN_POSITIVES = 3, 20
+MIN_GAIN = 0.02  # o kolik musí AUC porazit LAION; menší rozdíl je šum
 
 
 @dataclass
@@ -33,7 +36,8 @@ class EventLabels:
     shots: list[Shot]
     labels: list[int]
     exports: int = 0
-    matched: int = 0
+    matched: int = 0  # exporty spárované s originálem (víc exportů jedné fotky se počítá zvlášť)
+    unmatched: list[str] = field(default_factory=list)
 
     @property
     def usable(self) -> bool:
@@ -60,8 +64,8 @@ def _five_stars(shot: Shot) -> bool:
     return bool(m) and m.group(1) == b"5"
 
 
-def match_exports(originals: list[Shot], exports: list[Shot]) -> set[int]:
-    """id() originálů, ke kterým existuje export. Párování podle DSC čísla v názvu, jinak podle času z EXIFu."""
+def match_exports(originals: list[Shot], exports: list[Shot]) -> tuple[set[int], list[Shot]]:
+    """(id() originálů s exportem, nespárované exporty). Podle DSC čísla v názvu, jinak podle času z EXIFu."""
     by_token: dict[str, list[Shot]] = {}
     by_time: dict = {}
     for o in originals:
@@ -69,6 +73,7 @@ def match_exports(originals: list[Shot], exports: list[Shot]) -> set[int]:
             by_token.setdefault(t, []).append(o)
         by_time.setdefault(o.taken, []).append(o)
     hit: set[int] = set()
+    missed: list[Shot] = []
     for e in exports:
         t = _token(e.stem)
         cands = by_token.get(t, []) if t else []
@@ -78,7 +83,9 @@ def match_exports(originals: list[Shot], exports: list[Shot]) -> set[int]:
             cands = by_time.get(e.taken, [])
         if len(cands) == 1:  # víc fotek ve stejné sekundě (dávka) = nejednoznačné, radši nic
             hit.add(id(cands[0]))
-    return hit
+        else:
+            missed.append(e)
+    return hit, missed
 
 
 def label_event(folder: Path) -> EventLabels:
@@ -87,14 +94,15 @@ def label_event(folder: Path) -> EventLabels:
         shots += collect_photos(folder / C.PHOTO_SUBFOLDER)  # vč. _vyber/uzke
     edited = folder / C.EDITED_SUBFOLDER
     exports = collect_photos(edited) if edited.is_dir() else []
-    hit = match_exports(shots, exports)
+    hit, missed = match_exports(shots, exports)
 
     def picked(s: Shot) -> bool:
         parts = [p.lower() for p in s.files[0].parent.relative_to(folder).parts]
         return id(s) in hit or C.NARROW_SUBFOLDER.lower() in parts or _five_stars(s)
 
     shots.sort(key=lambda s: s.taken)
-    return EventLabels(folder, shots, [int(picked(s)) for s in shots], len(exports), len(hit))
+    return EventLabels(folder, shots, [int(picked(s)) for s in shots], len(exports),
+                       len(exports) - len(missed), [m.files[0].name for m in missed])
 
 
 # --- metriky (v rámci akce, protože appka taky řadí v rámci akce) ---
@@ -162,7 +170,31 @@ def cross_validate(X, y, groups: list[int], lam: float) -> tuple[float, float]:
     return mean_metrics(per_event)
 
 
-def run(root: Path, rep) -> int:
+def model_info() -> dict | None:
+    """Co je o uloženém modelu známo (bez torch), nebo None."""
+    from . import models
+
+    meta = (models.MODEL_DIR / C.PERSONAL_MODEL).with_suffix(".json")
+    if not (models.MODEL_DIR / C.PERSONAL_MODEL).exists():
+        return None
+    try:
+        return json.loads(meta.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+
+
+def remove_model() -> bool:
+    from . import models
+
+    target = models.MODEL_DIR / C.PERSONAL_MODEL
+    existed = target.exists()
+    target.unlink(missing_ok=True)
+    target.with_suffix(".json").unlink(missing_ok=True)
+    return existed
+
+
+def run(root: Path, rep) -> dict:
+    """Natrénuje a ověří model. Vrací souhrn pro CLI/GUI; "saved" říká, jestli se model používá."""
     import torch
 
     from . import models, pipeline
@@ -174,18 +206,23 @@ def run(root: Path, rep) -> int:
     rep.log(f"Akce: {len(events)}, použitelných {len(usable)} "
             f"(ostatní nemají vybrané i nevybrané fotky zároveň).")
     rep.log(f"Exporty v {C.EDITED_SUBFOLDER}: {exports}, spárováno s originálem {matched}.")
-    if exports and matched < 0.8 * exports:
-        rep.log("Část exportů nejde spárovat s originálem (jiný název a chybí čas v EXIFu). "
-                "Ty fotky se počítají jako nevybrané.", "warn")
+    missed = [(e.folder.name, n) for e in events for n in e.unmatched]
+    if missed:
+        rep.log(f"Nespárované exporty ({len(missed)}), např.: "
+                + ", ".join(f"{ev}\\{n}" for ev, n in missed[:5]), "warn")
+    result = {"events": len(events), "usable": len(usable), "exports": exports, "matched": matched,
+              "missed_examples": [f"{ev}\\{n}" for ev, n in missed[:5]], "saved": False}
     n_pos = sum(sum(e.labels) for e in usable)
     if len(usable) < MIN_EVENTS or n_pos < MIN_POSITIVES:
-        rep.log(f"Na trénink je potřeba aspoň {MIN_EVENTS} použitelné akce a {MIN_POSITIVES} vybraných fotek "
-                f"(je {len(usable)} a {n_pos}). Neukládám nic.", "warn")
-        return 1
+        result["error"] = (f"Na trénink je potřeba aspoň {MIN_EVENTS} použitelné akce a {MIN_POSITIVES} "
+                           f"vybraných fotek (je {len(usable)} a {n_pos}).")
+        rep.log(result["error"] + " Neukládám nic.", "warn")
+        return result
 
     ai_mod, scorer = pipeline.prepare_scorer(rep)
     if not scorer:
-        return 1
+        result["error"] = "AI model není k dispozici."
+        return result
 
     cache_path = models.MODEL_DIR / "train_embeddings.pt"
     cache = torch.load(cache_path, weights_only=True) if cache_path.exists() else {}
@@ -219,6 +256,7 @@ def run(root: Path, rep) -> int:
         ys += labels
         groups += [len(per_event_laion) - 1] * len(idx)
     X, y = torch.cat(rows), torch.tensor(ys, dtype=torch.float32)
+    rep.progress("fit", 0, 1, "")
 
     laion_auc, laion_rec = mean_metrics(per_event_laion)
     results = {lam: cross_validate(X, y, groups, lam) for lam in LAMBDAS}
@@ -231,11 +269,19 @@ def run(root: Path, rep) -> int:
     rep.log(f"  {'AUC (0.5 = náhoda, 1 = dokonalé)':34}{laion_auc:.2f}    {my_auc:.2f}")
     rep.log(f"  {f'tvých vybraných v horních {share:.0%}':34}{laion_rec:.0%}     {my_rec:.0%}")
 
+    result.update(photos=len(ys), positives=int(y.sum()), trained_events=len(per_event_laion),
+                  laion_auc=laion_auc, laion_recall=laion_rec, auc=my_auc, recall=my_rec, share=share,
+                  date=datetime.now().isoformat(timespec="minutes"))
+    rep.progress("fit", 1, 1, "")
+    if my_auc < laion_auc + MIN_GAIN or my_rec < laion_rec:
+        removed = remove_model()  # starý model (třeba z volnějšího pravidla) by třídění jen zhoršoval
+        rep.log("Tvůj model není znatelně lepší než LAION, nepoužiju ho. Třídění jede dál podle LAION."
+                + (" Předchozí osobní model jsem odebral." if removed else ""), "warn")
+        return result
     target = models.MODEL_DIR / C.PERSONAL_MODEL
-    if my_auc <= laion_auc:
-        rep.log("Tvůj model není lepší než LAION, neukládám ho. Třídění zůstává beze změny.", "warn")
-        return 1
     head = fit(X, y, best)
-    torch.save({"state": head.state_dict(), "photos": len(ys), "events": len(per_event_laion)}, target)
-    rep.log(f"✓ Uloženo do {target}. Další třídění použije tvůj model. Smazáním souboru se vrátíš k LAION.")
-    return 0
+    torch.save({"state": head.state_dict()}, target)
+    target.with_suffix(".json").write_text(json.dumps(result, ensure_ascii=False), encoding="utf-8")
+    result["saved"] = True
+    rep.log("✓ Uloženo. Další třídění použije tvůj model.")
+    return result

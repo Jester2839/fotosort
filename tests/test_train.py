@@ -42,7 +42,7 @@ def test_match_exports_ambiguous_burst_is_skipped():
     t = datetime(2026, 7, 3, 10, 0, 0)
     burst = [Shot(f"DSC0000{i}", [Path(f"DSC0000{i}.JPG")], t) for i in range(3)]
     export = Shot("Export-1", [Path("Export-1.jpg")], t)
-    assert train.match_exports(burst, [export]) == set()
+    assert train.match_exports(burst, [export]) == (set(), [export])
 
 
 def test_metrics():
@@ -101,10 +101,13 @@ def test_run_end_to_end_random_clip(tmp_path, monkeypatch):
         def progress(self, *a):
             pass
 
-    code = train.run(tmp_path / "lib", Rep())
+    res = train.run(tmp_path / "lib", Rep())
     text = "\n".join(logs)
     assert "spárováno s originálem 24" in text and "AUC" in text
+    assert res["matched"] == 24 and "auc" in res
+    code = 0 if res["saved"] else 1
     assert (code == 0) == (tmp_path / "models" / "osobni_vkus.pt").exists()
+    assert (code == 0) == (train.model_info() is not None)
     assert (tmp_path / "models" / "train_embeddings.pt").exists()
     if code == 0:  # uložený model jde načíst do Scoreru
         s2 = ai.Scorer(None, None, pretrained=None, personal_weights=tmp_path / "models" / "osobni_vkus.pt")

@@ -10,6 +10,7 @@ import importlib.util
 import json
 import os
 import subprocess
+import sys
 import threading
 import time
 import traceback
@@ -17,7 +18,7 @@ from pathlib import Path
 
 import webview
 
-from .. import cards, cull, pipeline
+from .. import cards, cull, models, pipeline, train, updater
 from .. import config as C
 from ..grouping import shooting_days, split_by_cuts, suggest_cuts
 from ..importer import Event, ImportAborted, check_free_space, library_index, run_import, split_new, total_bytes
@@ -38,6 +39,7 @@ class Api:
         self._job: threading.Thread | None = None
         self._cancel = threading.Event()
         self._last_emit = 0.0
+        self._last_stage = ""
         self._scan = None  # poslední načtená karta: (card, new_shots, days)
 
     # --- start ------------------------------------------------------------------------------
@@ -52,6 +54,7 @@ class Api:
                   and importlib.util.find_spec("open_clip") is not None,
             "lightroom": C.LIGHTROOM_EXE.exists(),
             "strictness": C.DEFAULT_STRICTNESS,
+            "model": train.model_info(),
         }
 
     def cards(self) -> list[dict]:
@@ -199,6 +202,38 @@ class Api:
             return {"error": f"Přesun do Koše selhal: {exc}"}
         return {"ok": True}
 
+    # --- osobní model -----------------------------------------------------------------------
+
+    def start_train(self) -> dict:
+        return self._start(self._train_job)
+
+    def _train_job(self) -> None:
+        self._emit(type="stage", stage="train")
+        result = train.run(self._root, _Reporter(self))
+        pipeline._scorer = None  # další třídění načte nový (nebo žádný) osobní model
+        self._emit(type="done", train=result, model=train.model_info())
+
+    def remove_model(self) -> dict:
+        if self._job and self._job.is_alive():
+            return {"error": "Počkej, až doběhne úloha."}
+        train.remove_model()
+        pipeline._scorer = None
+        return {"ok": True}
+
+    # --- aktualizace ------------------------------------------------------------------------
+
+    def check_update(self) -> dict:
+        return updater.check()
+
+    def apply_update(self) -> dict:
+        if self._job and self._job.is_alive():
+            return {"error": "Počkej, až doběhne import nebo třídění."}
+        result = updater.apply()
+        if result.get("ok"):
+            updater.restart()
+            threading.Timer(0.5, self._window.destroy).start()
+        return result
+
     # --- ostatní ----------------------------------------------------------------------------
 
     def cancel(self) -> None:
@@ -247,8 +282,9 @@ class Api:
         if self._cancel.is_set():
             raise Cancelled("zrušeno")
         now = time.monotonic()
-        if done >= total or now - self._last_emit > 0.1:  # max ~10 aktualizací za sekundu
-            self._last_emit = now
+        # max ~10 aktualizací za sekundu, ale změna fáze a konec se pošlou vždy
+        if done >= total or stage != self._last_stage or now - self._last_emit > 0.1:
+            self._last_emit, self._last_stage = now, stage
             self._emit(type="progress", stage=stage, done=done, total=total, name=name)
 
     def _emit(self, **event) -> None:
@@ -287,6 +323,10 @@ def _volume_label(root: Path) -> str:
 
 
 def run(root: Path) -> int:
+    if sys.stderr is None:  # pythonw (zástupce) nemá konzoli; chyby a výpisy jdou do logu
+        models.MODEL_DIR.parent.mkdir(parents=True, exist_ok=True)
+        sys.stdout = sys.stderr = open(models.MODEL_DIR.parent / "fotosort.log", "a", encoding="utf-8",
+                                       buffering=1)
     api = Api(root)
     window = webview.create_window("Fotosort", url=str(WEB / "index.html"), js_api=api,
                                    width=1280, height=860, min_size=(900, 640), background_color="#111214")
