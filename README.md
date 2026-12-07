@@ -124,7 +124,11 @@ python -m fotosort train
 
 Projde všechny akce v `_Foto\<rok>\` a zjistí, které fotky sis vybral:
 - **vybraná** = má export v `_upraveno` (párování podle čísla `DSC…` v názvu, jinak podle času v EXIFu), leží v `_vyber\uzke`, nebo má v XMP 5 ★,
-- **nevybraná** = ostatní fotky z `_vyber` (a z kořene akce).
+- **nevybraná** = ostatní fotky z `_vyber`, z kořene akce a z `_ke_smazani` (když jsi ji ještě nevysypal).
+
+Fotka z `_ke_smazani`, kterou máš vyexportovanou v `_upraveno`, se počítá jako vybraná (AI se spletla).
+Fotky z `_ke_smazani\slabe` tam poslala sama AI, takže se z nich model učí, ale do ověření proti LAION
+se nepočítají (LAION by tam „vyhrával sám se sebou“).
 
 Akce, kde nevybrané fotky nezůstaly, se přeskočí. Nad CLIP embeddingem se natrénuje logistická regrese
 a ověří se na akcích, které při tréninku neviděla.

@@ -29,13 +29,18 @@ def test_label_event_export_uzke_and_five_stars(tmp_path):
     xmp.write([five], 5, [])
     jpg(ev / "_upraveno" / "Norsko-DSC00001-Edit.jpg", "2026:07:03 10:00:01")
     jpg(ev / "_upraveno" / "Norsko-12.jpg", "2026:07:03 10:00:02")
-    jpg(ev / "_ke_smazani" / "neostre" / "DSC00009.JPG")              # vyřazené se nepočítají
+    jpg(ev / "_ke_smazani" / "neostre" / "DSC00009.JPG")              # vyřazená = nevybraná
+    jpg(ev / "_ke_smazani" / "slabe" / "DSC00010.JPG")                # vyřadila AI: jen trénink
+    jpg(ev / "_ke_smazani" / "serie" / "DSC00011.JPG")                # AI vyřadila, ty jsi exportoval
+    jpg(ev / "_upraveno" / "Norsko-DSC00011.jpg")
+    (ev / "_ke_smazani" / "_fotosort_log.csv").write_text("z,do", encoding="utf-8")
 
     assert train.event_folders(tmp_path) == [ev]
     labels = train.label_event(ev)
-    got = {s.stem[-8:]: l for s, l in zip(labels.shots, labels.labels)}
-    assert got == {"DSC00001": 1, "DSC00002": 1, "DSC00003": 0, "DSC00004": 1, "DSC00005": 1}
-    assert (labels.exports, labels.matched) == (2, 2) and labels.usable
+    got = {s.stem[-8:]: (l, k) for s, l, k in zip(labels.shots, labels.labels, labels.evals)}
+    assert got == {"DSC00001": (1, True), "DSC00002": (1, True), "DSC00003": (0, True), "DSC00004": (1, True),
+                   "DSC00005": (1, True), "DSC00009": (0, True), "DSC00010": (0, False), "DSC00011": (1, True)}
+    assert (labels.exports, labels.matched, labels.rejected) == (3, 3, 3) and labels.usable
 
 
 def test_match_exports_ambiguous_burst_is_skipped():
@@ -91,6 +96,7 @@ def test_run_end_to_end_random_clip(tmp_path, monkeypatch):
             jpg(ev / "_vyber" / f"DSC{e}{i:04d}.JPG", when, (220, 20, 20) if red else (20, 20, 220), (400, 300))
             if red:
                 jpg(ev / "_upraveno" / f"DSC{e}{i:04d}.jpg", when)
+        jpg(ev / "_ke_smazani" / "slabe" / f"DSC{e}9999.JPG", f"2026:07:0{e + 1} 11:00:00", (20, 20, 220), (400, 300))
 
     logs = []
 
@@ -104,6 +110,7 @@ def test_run_end_to_end_random_clip(tmp_path, monkeypatch):
     res = train.run(tmp_path / "lib", Rep())
     text = "\n".join(logs)
     assert "spárováno s originálem 24" in text and "AUC" in text
+    assert "beru 4 fotek jako nevybrané" in text and res["rejected"] == 4
     assert res["matched"] == 24 and "auc" in res
     assert res["saved"] and [m["id"] for m in train.list_models()] == [res["id"]]
     assert res["active"] == (train.active_id() == res["id"]) == res["better"]

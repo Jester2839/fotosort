@@ -2,7 +2,10 @@
 
 Labely bere jen ze souborů, katalog Lightroomu nepotřebuje:
   vybraná = má export v _upraveno, leží v _vyber/uzke, nebo má v XMP 5 ★,
-  nevybraná = ostatní fotky z kořene akce a z _vyber.
+  nevybraná = ostatní fotky z kořene akce, z _vyber a z _ke_smazani.
+Fotky z _ke_smazani/slabe tam poslala sama AI (LAION nebo osobní model), takže se učí, ale do ověření
+proti LAION se nepočítají: LAION by tam „vyhrával sám se sebou“.
+Export fotky, kterou AI vyřadila, se počítá jako vybraná – to jsou nejcennější příklady.
 Akce, kde nevybrané fotky nezůstaly (smazané kvůli místu), se přeskočí: bez protipříkladů
 by se model naučil jen „tahle akce je dobrá“.
 
@@ -39,6 +42,8 @@ class EventLabels:
     exports: int = 0
     matched: int = 0  # exporty spárované s originálem (víc exportů jedné fotky se počítá zvlášť)
     unmatched: list[str] = field(default_factory=list)
+    evals: list[bool] = field(default_factory=list)  # False = jen trénink, ne ověření (_ke_smazani/slabe)
+    rejected: int = 0  # fotky z _ke_smazani
 
     @property
     def usable(self) -> bool:
@@ -93,6 +98,9 @@ def label_event(folder: Path) -> EventLabels:
     shots = collect_photos(folder, recursive=False)
     if (folder / C.PHOTO_SUBFOLDER).is_dir():
         shots += collect_photos(folder / C.PHOTO_SUBFOLDER)  # vč. _vyber/uzke
+    rejected_dir = folder / C.CULL_FOLDERS["delete"]
+    rejected = collect_photos(rejected_dir) if rejected_dir.is_dir() else []
+    shots += rejected
     edited = folder / C.EDITED_SUBFOLDER
     exports = collect_photos(edited) if edited.is_dir() else []
     hit, missed = match_exports(shots, exports)
@@ -101,9 +109,14 @@ def label_event(folder: Path) -> EventLabels:
         parts = [p.lower() for p in s.files[0].parent.relative_to(folder).parts]
         return id(s) in hit or C.NARROW_SUBFOLDER.lower() in parts or _five_stars(s)
 
+    def by_ai(s: Shot) -> bool:
+        parts = [p.lower() for p in s.files[0].parent.relative_to(folder).parts]
+        return parts[:2] == [C.CULL_FOLDERS["delete"].lower(), "slabe"]
+
     shots.sort(key=lambda s: s.taken)
     return EventLabels(folder, shots, [int(picked(s)) for s in shots], len(exports),
-                       len(exports) - len(missed), [m.files[0].name for m in missed])
+                       len(exports) - len(missed), [m.files[0].name for m in missed],
+                       [not by_ai(s) for s in shots], len(rejected))
 
 
 # --- metriky (v rámci akce, protože appka taky řadí v rámci akce) ---
@@ -152,13 +165,17 @@ def fit(X, y, lam: float):
     return head.eval()
 
 
-def cross_validate(X, y, groups: list[int], lam: float) -> tuple[float, float]:
-    """Vždy se drží stranou celé akce: série skoro stejných snímků by jinak výsledek přikrášlily."""
+def cross_validate(X, y, groups: list[int], lam: float, evals: list[bool] | None = None) -> tuple[float, float]:
+    """Vždy se drží stranou celé akce: série skoro stejných snímků by jinak výsledek přikrášlily.
+
+    evals: které fotky se počítají do metrik (trénuje se na všech).
+    """
     import torch
 
     n_events = max(groups) + 1
     folds = min(5, n_events)
     g = torch.tensor(groups)
+    ev = torch.tensor(evals) if evals is not None else torch.ones(len(groups), dtype=torch.bool)
     per_event = []
     for f in range(folds):
         test = (g % folds) == f
@@ -166,7 +183,7 @@ def cross_validate(X, y, groups: list[int], lam: float) -> tuple[float, float]:
         with torch.no_grad():
             s = head(X).squeeze(-1)
         for e in range(f, n_events, folds):
-            m = g == e
+            m = (g == e) & ev
             per_event.append((s[m].tolist(), y[m].int().tolist()))
     return mean_metrics(per_event)
 
@@ -291,12 +308,17 @@ def run(root: Path, rep) -> dict:
     rep.log(f"Akce: {len(events)}, použitelných {len(usable)} "
             f"(ostatní nemají vybrané i nevybrané fotky zároveň).")
     rep.log(f"Exporty v {C.EDITED_SUBFOLDER}: {exports}, spárováno s originálem {matched}.")
+    rejected = sum(e.rejected for e in usable)
+    if rejected:
+        rep.log(f"Z {C.CULL_FOLDERS['delete']} beru {rejected} fotek jako nevybrané "
+                f"(kromě těch, které máš v {C.EDITED_SUBFOLDER}).")
     missed = [(e.folder.name, n) for e in events for n in e.unmatched]
     if missed:
         rep.log(f"Nespárované exporty ({len(missed)}), např.: "
                 + ", ".join(f"{ev}\\{n}" for ev, n in missed[:5]), "warn")
     result = {"events": len(events), "usable": len(usable), "exports": exports, "matched": matched,
-              "missed_examples": [f"{ev}\\{n}" for ev, n in missed[:5]], "saved": False}
+              "missed_examples": [f"{ev}\\{n}" for ev, n in missed[:5]], "saved": False,
+              "rejected": rejected}
     n_pos = sum(sum(e.labels) for e in usable)
     if len(usable) < MIN_EVENTS or n_pos < MIN_POSITIVES:
         result["error"] = (f"Na trénink je potřeba aspoň {MIN_EVENTS} použitelné akce a {MIN_POSITIVES} "
@@ -328,23 +350,26 @@ def run(root: Path, rep) -> dict:
         done += len(missing)
         torch.save(cache, cache_path)
 
-    rows, ys, groups, per_event_laion = [], [], [], []
+    rows, ys, groups, evals, per_event_laion = [], [], [], [], []
     for e in usable:
         idx = [i for i, s in enumerate(e.shots) if key(s) in cache]
         labels = [e.labels[i] for i in idx]
-        if not 0 < sum(labels) < len(labels):
+        ev = [e.evals[i] for i in idx]
+        eval_labels = [l for l, k in zip(labels, ev) if k]
+        if not 0 < sum(eval_labels) < len(eval_labels):  # bez vybraných i nevybraných nejde ověřit
             continue
         emb = torch.stack([cache[key(e.shots[i])] for i in idx])
         laion = scorer.mlp(emb.to(scorer.device)).squeeze(-1).tolist()
-        per_event_laion.append((laion, labels))
+        per_event_laion.append(([x for x, k in zip(laion, ev) if k], eval_labels))
         rows.append(emb)
         ys += labels
+        evals += ev
         groups += [len(per_event_laion) - 1] * len(idx)
     X, y = torch.cat(rows), torch.tensor(ys, dtype=torch.float32)
     rep.progress("fit", 0, 1, "")
 
     laion_auc, laion_rec = mean_metrics(per_event_laion)
-    results = {lam: cross_validate(X, y, groups, lam) for lam in LAMBDAS}
+    results = {lam: cross_validate(X, y, groups, lam, evals) for lam in LAMBDAS}
     best = max(results, key=lambda lam: results[lam][0])
     my_auc, my_rec = results[best]
     share = C.STRICTNESS[C.DEFAULT_STRICTNESS][0]
