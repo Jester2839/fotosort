@@ -14,6 +14,7 @@ Pořadí a výběr rozhoduje Jakub.
 | 6 | 5 ★ (a vlajky) z katalogu Lightroomu | M | ✓ hotovo |
 | 5 | Kontrola výsledku třídění v aplikaci (mřížka náhledů, vrácení fotky) | L | další krok |
 | 2b | Vlastní kritéria tréninku v GUI | M | až po 6 |
+| 7 | Přehlednější a hezčí vzhled celé aplikace (UX/UI revize) | M–L | zatím jen zapsáno |
 
 ---
 
@@ -117,6 +118,17 @@ Dnes tlačítko „Prohlédnout `_ke_smazani`“ jen otevře Průzkumníka.
 **Úskalí:** schéma katalogu Adobe nedokumentuje, mezi verzemi LR se může změnit → při chybě jen
 varování a trénink pokračuje podle souborů. Cesty v katalogu musí sedět s OneDrive cestou knihovny.
 Přinese hlavně víc dat (víc vybraných fotek), což dnes model nejvíc brzdí.
+
+## 7. Přehlednější a hezčí vzhled celé aplikace — **M–L**
+
+Jakubovo přání (7. 12. 2026): celou appku zpřehlednit a vylepšit vzhled. Zatím jen zapsané, návrh až
+se na to přijde. Co projít:
+- Start: hodně věcí pod sebou (aktualizace, poslední třídění, karta, režimy, osobní model, seznam
+  akcí). Ujasnit hierarchii, co je hlavní akce a co vedlejší.
+- Konzistence tlačítek, nadpisů a odsazení napříč obrazovkami (start, import, průběh, výsledky, trénink).
+- Stavy: načítání, prázdno, chyba, ať vypadají všude stejně.
+- Přístupnost: kontrast, fokus, ovládání klávesnicí.
+- Navazuje na 5 (mřížka náhledů), vzhled výsledků řešit spolu.
 
 ---
 
