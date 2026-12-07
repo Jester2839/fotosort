@@ -34,7 +34,7 @@ const ICON = {
 const S = {
   init: null, screen: "start",
   scan: null, scanError: "", cuts: new Set(), names: [], preview: null,
-  opts: { sort: true, ai: true, categories: true, strictness: 2 },
+  opts: { sort: true, ai: true, categories: false, strictness: 2 },
   job: null, results: null, update: null, updating: false,
 };
 const pct0 = (x) => `${Math.round(x * 100)} %`;

@@ -165,7 +165,7 @@ class Api:
     def _cull_one(self, folder: Path, opts: dict) -> dict:
         self._emit(type="stage", stage="analyze", folder=folder.name)
         plan = pipeline.plan_cull(folder, _Reporter(self), use_ai=opts.get("ai", True),
-                                  categories=opts.get("categories", True),
+                                  categories=opts.get("categories", False),
                                   strictness=int(opts.get("strictness", C.DEFAULT_STRICTNESS)))
         summary = plan.summary()
         summary["sorted"] = True
