@@ -74,7 +74,8 @@ class Api:
                     continue
                 found.append((mtime, ev))
         found.sort(key=lambda t: t[0], reverse=True)
-        return [{"name": ev.name, "path": str(ev), "culled": cull.is_culled(ev), "modified": mtime * 1000}
+        return [{"name": ev.name, "path": str(ev), "culled": cull.is_culled(ev),
+                 "results": _summary_path(ev).exists(), "modified": mtime * 1000}
                 for mtime, ev in found[:limit]]
 
     def choose_root(self) -> dict:
@@ -180,10 +181,21 @@ class Api:
         if rep.foreign_xmp:
             self._emit(type="log", level="warn",
                        msg=f"{len(rep.foreign_xmp)} fotek už mělo vlastní XMP – nechal jsem je být.")
+        _summary_path(folder).parent.mkdir(exist_ok=True)
+        _summary_path(folder).write_text(json.dumps(summary, ensure_ascii=False), encoding="utf-8")
         return summary
+
+    def results(self, folder: str) -> dict:
+        """Souhrn posledního třídění akce, ve stejném tvaru jako událost done."""
+        try:
+            summary = json.loads(_summary_path(Path(folder)).read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return {"error": "Výsledek třídění se nenašel (složka je roztříděná starší verzí, nebo už ne)."}
+        return {"results": [summary]}
 
     def undo(self, folder: str) -> dict:
         try:
+            _summary_path(Path(folder)).unlink(missing_ok=True)  # jinak by po undo zůstala neprázdná _ke_smazani
             return {"restored": cull.undo(Path(folder))}
         except OSError as exc:
             return {"error": f"Vrácení selhalo: {exc}"}
@@ -315,6 +327,10 @@ class _Reporter:
 
     def progress(self, stage: str, done: int, total: int, name: str) -> None:
         self.api._tick(stage, done, total, name)
+
+
+def _summary_path(folder: Path) -> Path:
+    return folder / C.CULL_FOLDERS["delete"] / C.CULL_SUMMARY
 
 
 def _range(ev: Event) -> str:

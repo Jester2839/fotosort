@@ -63,7 +63,7 @@ window.fs = {
       if (e.stage === "analyze") j.eventIndex += 1; }
     else if (e.type === "progress") { j.stage = e.stage; j.done = e.done; j.total = e.total; j.name = e.name; }
     else if (e.type === "log") { j.log.push(e); }
-    else if (e.type === "done") { S.results = e; S.job = null;
+    else if (e.type === "done") { S.results = e; S.job = null; if (!e.train) S.lastCull = e;
       if (e.train) { S.init.model = e.model; S.init.models = e.models; go("trained"); } else go("done"); return; }
     else if (e.type === "cancelled") { S.job = null; toast("Zrušeno. Nic se nepřesunulo; už zkopírované soubory zůstaly."); go("start"); return; }
     else if (e.type === "error") { j.error = e.msg; }
@@ -96,6 +96,7 @@ function renderStart() {
     : `<div class="note info">Vlož SD kartu – poznám ji podle složky DCIM.</div>`;
   $("#screen").innerHTML = `<main>
     ${updateHtml()}
+    ${lastCullHtml()}
     ${banner}
     ${rootExists ? "" : `<div class="note warn">${ICON.warn}<span>Knihovna <span class="mono">${esc(root)}</span> neexistuje. Vytvoří se při prvním importu, nebo vyber jinou.</span></div>`}
     <div><h1>Co chceš udělat?</h1>
@@ -103,7 +104,7 @@ function renderStart() {
     <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(300px,1fr))">
       <button class="mode" data-act="import" data-card="${esc(cards[0]?.path || "")}" ${cards.length ? "" : "disabled"}>
         <span class="ico" style="background:var(--accent-ai-bg)">${ICON.card}</span><b>Import z SD karty</b>
-        <span>Rozdělí fotky na akce podle dnů, vytvoří složky, zkopíruje s ověřením a rovnou roztřídí.</span></button>
+        <span>Rozdělí fotky na akce podle dnů, vytvoří složky a zkopíruje s ověřením. Třídění je volitelné.</span></button>
       <button class="mode" data-act="pick-cull">
         <span class="ico" style="background:var(--status-maybe-bg)">${ICON.folder}</span><b>Roztřídit existující složku</b>
         <span>Vybereš složku akce. Vyřazené se přesunou do _ke_smazani, zbytek do _vyber s hvězdičkami v XMP.</span></button>
@@ -117,10 +118,20 @@ function renderStart() {
           <span class="small" title="Naposledy změněno">${esc(ago(r.modified))}</span>
           ${r.culled ? '<span class="pill good">Roztříděno</span>' : '<span class="pill neutral">Neroztříděno</span>'}
           <button class="btn" data-act="open" data-path="${esc(r.path)}">Otevřít</button>
-          ${r.culled ? "" : `<button class="btn" data-act="cull" data-path="${esc(r.path)}">Roztřídit</button>`}
+          ${r.culled ? `${r.results ? `<button class="btn" data-act="results" data-path="${esc(r.path)}">Výsledky</button>` : ""}
+            <button class="btn ghost" data-act="undo" data-path="${esc(r.path)}">Vrátit třídění</button>`
+            : `<button class="btn" data-act="cull" data-path="${esc(r.path)}">Roztřídit</button>`}
         </div>`).join("")}</div>`
         : `<div class="note info">Zatím tu nejsou žádné akce.</div>`}
     </section></main>`;
+}
+
+function lastCullHtml() {
+  const sorted = (S.lastCull?.results || []).filter((x) => x.sorted && x.total);
+  if (!sorted.length) return "";
+  return `<div class="banner" role="status"><div class="t"><b>Poslední třídění: ${esc(sorted.map((x) => x.name).join(", "))}</b>
+      <span>Výsledky si můžeš znovu otevřít, odtud jde třídění i vrátit.</span></div>
+    <button class="btn" data-act="last-cull">Zobrazit výsledky</button></div>`;
 }
 
 function updateHtml() {
@@ -222,8 +233,8 @@ function renderImport() {
         <div class="timeline">${timeline}</div>
         <div id="events" style="display:flex;flex-direction:column;gap:10px"></div>
       </section>
-      <section class="panel"><h2>Třídění</h2>
-        <label class="check"><input type="checkbox" data-opt="sort" ${o.sort ? "checked" : ""}><span>Po importu rovnou roztřídit<br><span class="d">Vyřazené do _ke_smazani, v _vyber zůstane výběr ★★★ a nejisté ★ (XMP)</span></span></label>
+      <section class="panel"><h2>Třídění po importu</h2>
+        <p class="small">Platí pro „Importovat a roztřídit“. Vyřazené do _ke_smazani, v _vyber zůstane výběr ★★★ a nejisté ★ (XMP).</p>
         ${optsHtml()}
       </section>
     </div>
@@ -234,8 +245,11 @@ function renderImport() {
 }
 
 function optsHtml() {
-  const o = S.opts, dis = S.init.ai ? "" : "disabled";
-  return `
+  const o = S.opts, dis = S.init.ai ? "" : "disabled", models = S.init.models || [];
+  const select = models.length ? `<label class="field"><span>Model, který určuje pořadí fotek</span>
+      <select data-model-select ${dis}><option value="">LAION (obecný)</option>
+        ${models.map((x) => `<option value="${esc(x.id)}" ${x.active ? "selected" : ""}>${esc(x.name)}</option>`).join("")}</select></label>` : "";
+  return `${select}
     <label class="check"><input type="checkbox" data-opt="ai" ${o.ai && S.init.ai ? "checked" : ""} ${dis}><span>AI hodnocení a zavřené oči<br><span class="d">${S.init.ai ? "Bez něj jen ostrost, série a expozice" : "Není nainstalované (viz README) – proběhne jen technická kontrola"}</span></span></label>
     <label class="check"><input type="checkbox" data-opt="categories" ${o.categories ? "checked" : ""} ${dis}><span>Klíčová slova podle obsahu<br><span class="d">Fotosort › Obsah › Lidi, Krajina, Zvířata…</span></span></label>
     <label class="field"><span>Přísnost: <b id="strict-label">${STRICT[o.strictness][0]}</b></span>
@@ -264,18 +278,18 @@ function renderImportSide() {
     document.querySelector(`[data-ev-count="${i}"]`).textContent = `${n(e.photos)} fotek${e.videos ? `, ${n(e.videos)} videí` : ""}`;
     document.querySelector(`[data-ev-prefix="${i}"]`).textContent = `${e.prefix}_`;
   });
-  const sorted = S.opts.sort;
   const short = (path) => path.split(/[\\/]/).slice(-2).join("\\");
   const tree = p ? p.events.map((e) => `${esc(short(e.path))}\\
   ├─ _vyber\\  ★★★ / ★  → do Lightroomu
   ├─ _upraveno\\${e.videos ? "\n  ├─ video\\" : ""}
-  └─ <span style="color:var(--bad)">_ke_smazani\\</span>${sorted ? "" : "  (až po třídění)"}`).join("\n\n") : "…";
+  └─ <span style="color:var(--bad)">_ke_smazani\\</span>  (jen při třídění)`).join("\n\n") : "…";
   side.innerHTML = `
     <section class="panel"><h2>Kam to půjde</h2>
       <span class="small mono" style="overflow-wrap:anywhere">${esc(S.init.root)}\\</span><div class="tree mono">${tree}</div>
       <p class="small">Fotky se kopírují do _vyber. Třídění z ní přesune vyřazené do _ke_smazani, zbytek rozliší hvězdičky a klíčová slova v XMP.</p></section>
     ${p && !p.enough ? `<div class="note bad">${ICON.warn}<span>Na disku není dost místa: potřeba ${size(p.needed)}, volno ${size(p.free)}.</span></div>` : ""}
-    <button class="btn primary big" data-act="run-import" ${p && p.enough ? "" : "disabled"}>${sorted ? "Spustit import a třídění" : "Spustit import"}</button>
+    <button class="btn primary big" data-act="run-import" data-sort="1" ${p && p.enough ? "" : "disabled"}>Importovat a roztřídit</button>
+    <button class="btn big" data-act="run-import" data-sort="" ${p && p.enough ? "" : "disabled"}>Jen importovat</button>
     <span class="small" style="text-align:center">${p ? `${size(p.needed)} · volno ${size(p.free)}` : "Počítám…"}</span>`;
 }
 
@@ -424,6 +438,14 @@ function trashDialog(folder, count) {
       <button class="btn danger-solid" data-act="do-trash" data-path="${esc(folder)}">Přesunout do Koše</button></div></div>`);
 }
 
+function undoDialog(folder) {
+  modal(`<div class="dialog" role="alertdialog" aria-modal="true" aria-labelledby="dlg-t" aria-describedby="dlg-d">
+    <h2 id="dlg-t">Vrátit třídění?</h2><p class="mono" style="overflow-wrap:anywhere">${esc(folder)}</p>
+    <p id="dlg-d">Fotky z _ke_smazani se vrátí zpátky a hvězdičky a klíčová slova od Fotosortu se z XMP odstraní. Složka bude jako před tříděním a půjde roztřídit znovu.</p>
+    <div class="row"><button class="btn" data-act="close-modal">Nechat</button>
+      <button class="btn primary" data-act="do-undo" data-path="${esc(folder)}">Vrátit třídění</button></div></div>`);
+}
+
 // --- akce -----------------------------------------------------------------------------------
 
 async function act(name, el) {
@@ -437,6 +459,7 @@ async function act(name, el) {
     case "cull": cullDialog(el.dataset.path); break;
     case "cut": { const i = +el.dataset.i; S.cuts.has(i) ? S.cuts.delete(i) : S.cuts.add(i); renderImport(); refreshPreview(); break; }
     case "run-import": {
+      S.opts.sort = !!el.dataset.sort;
       const r = await call("start_import", [...S.cuts], S.names.map((x) => x || ""), { ...S.opts, ai: S.opts.ai && S.init.ai });
       if (r) beginJob("import", S.cuts.size + 1); break;
     }
@@ -445,10 +468,19 @@ async function act(name, el) {
       if (r) { modal(""); beginJob("cull", 1); } break;
     }
     case "cancel": el.disabled = true; el.textContent = "Ruším…"; call("cancel"); break;
-    case "undo": {
-      const r = await call("undo", el.dataset.path);
+    case "results": {
+      const r = await call("results", el.dataset.path);
+      if (r) { S.results = S.lastCull = r; go("done"); } break;
+    }
+    case "last-cull": S.results = S.lastCull; go("done"); break;
+    case "undo": undoDialog(el.dataset.path); break;
+    case "do-undo": {
+      const path = el.dataset.path, r = await call("undo", path); modal("");
       if (r) { toast(`Vráceno: ${n(r.restored)} souborů a XMP. Složka je jako před tříděním.`, true);
-        S.results.results = S.results.results.map((x) => x.folder === el.dataset.path ? { folder: x.folder, name: x.name, sorted: false } : x); render(); }
+        for (const res of new Set([S.results, S.lastCull])) if (res?.results)
+          res.results = res.results.map((x) => x.folder === path ? { folder: x.folder, name: x.name, sorted: false } : x);
+        if (S.screen === "start") S.init = (await call("init")) || S.init;
+        render(); }
       break;
     }
     case "trash": trashDialog(el.dataset.path, +el.dataset.count); break;
@@ -495,10 +527,14 @@ document.addEventListener("change", async (e) => {
     if (r) toast(r.model ? `Třídění použije model „${r.model.name}“.` : "Třídění použije LAION.", true);
     render(); return;
   }
+  if (t.dataset.modelSelect != null) {
+    const r = await modelCall("set_model", t.value || null);
+    if (r) toast(r.model ? `Třídění použije model „${r.model.name}“.` : "Třídění použije LAION.", true);
+    return;
+  }
   if (t.dataset.rename != null) { if (await modelCall("rename_model", t.dataset.rename, t.value)) render(); return; }
   if (t.type !== "checkbox" || !t.dataset.opt) return;
   S.opts[t.dataset.opt] = t.checked;
-  if (t.dataset.opt === "sort" && S.screen === "import") renderImportSide();
 });
 
 function render() {
