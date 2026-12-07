@@ -38,7 +38,7 @@ const S = {
   job: null, results: null, update: null, updating: false,
 };
 const pct0 = (x) => `${Math.round(x * 100)} %`;
-const dec = (x) => x.toFixed(2).replace(".", ",");
+const dec = (x) => (x == null ? "–" : x.toFixed(2).replace(".", ","));  // model bez .json metadat nemá AUC
 
 // --- komunikace s Pythonem ------------------------------------------------------------------
 
@@ -137,7 +137,8 @@ function updateHtml() {
 function modelHtml() {
   const m = S.init.model, ai = S.init.ai;
   const status = m
-    ? `Pořadí fotek při třídění určuje tvůj model. Natrénovaný ${m.date ? esc(new Date(m.date).toLocaleDateString("cs-CZ")) : ""}
+    ? m.photos == null ? "Pořadí fotek při třídění určuje tvůj model. Údaje o tréninku chybí – natrénuj znovu, ať je vidíš."
+    : `Pořadí fotek při třídění určuje tvůj model. Natrénovaný ${m.date ? esc(new Date(m.date).toLocaleDateString("cs-CZ")) : ""}
        na ${n(m.photos)} fotkách z ${n(m.trained_events)} akcí · AUC ${dec(m.auc)} (LAION ${dec(m.laion_auc)})`
     : "Pořadí fotek teď určuje obecný model LAION. Fotosort se může naučit tvůj výběr z exportů v _upraveno, ze složek _vyber\\uzke a z 5 ★.";
   return `<section class="panel">
