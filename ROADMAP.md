@@ -1,16 +1,16 @@
 # Roadmap
 
 Plán dalších úprav. Velikost: **S** = pár hodin, **M** = den, **L** = víc dní.
-Nic z toho zatím není hotové; pořadí a výběr rozhodne Jakub.
+Pořadí a výběr rozhoduje Jakub.
 
 ## Doporučené pořadí
 
 | # | Položka | Velikost | Kdy |
 |---|---------|----------|-----|
-| 3 | Kategorie podle obsahu vypnuté ve výchozím stavu | S | teď |
-| 1 | Verze osobních modelů, přepínání a mazání v GUI | M | teď |
-| 2a | Výchozí názvy modelů (přejmenování) | S | teď, spolu s 1 |
-| 4 | `_ke_smazani` jako nevybrané fotky při tréninku | S–M | teď |
+| 3 | Kategorie podle obsahu vypnuté ve výchozím stavu | S | ✓ hotovo |
+| 1 | Verze osobních modelů, přepínání a mazání v GUI | M | ✓ hotovo |
+| 2a | Výchozí názvy modelů (přejmenování) | S | ✓ hotovo |
+| 4 | `_ke_smazani` jako nevybrané fotky při tréninku | S–M | ✓ hotovo |
 | 6 | 5 ★ (a vlajky) z katalogu Lightroomu | M | další krok |
 | 5 | Kontrola výsledku třídění v aplikaci (mřížka náhledů, vrácení fotky) | L | další krok |
 | 2b | Vlastní kritéria tréninku v GUI | M | až po 6 |
@@ -30,10 +30,10 @@ neporazí LAION, starý se dokonce smaže (`train.remove_model()`).
 - `pipeline.prepare_scorer` načte aktivní verzi místo pevné cesty. `pipeline._scorer = None` po přepnutí
   už v GUI existuje.
 - GUI panel „Osobní model“: seznam verzí (název, datum, AUC vs. LAION, kolik akcí/fotek), přepínač
-  (radio) včetně „LAION (obecný)“, tlačítko Smazat u každé verze (s potvrzením, do Koše přes send2trash).
+  (radio) včetně „LAION (obecný)“, tlačítko Smazat u každé verze (s potvrzením).
   Aktivní verze se smazat nedá, nejdřív se přepne jinam.
 - Migrace: existující `osobni_vkus.pt` se při startu přesune jako první verze „Původní model“.
-- CLI: `train` přidá verzi; `python -m fotosort modely` vypíše verze, `--pouzit <id>` přepne.
+- CLI: `train` přidá verzi. Přepínání a mazání je zatím jen v okně.
 
 **Úskalí:** modely jsou malé (768 vah, ~4 kB), takže mazání je spíš kvůli přehlednosti než místu.
 Cache embeddingů (`train_embeddings.pt`) zůstává společná, verze se netýká.
