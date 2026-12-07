@@ -84,6 +84,7 @@ def test_run_end_to_end_random_clip(tmp_path, monkeypatch):
     from fotosort import ai, models, pipeline
 
     monkeypatch.setattr(models, "MODEL_DIR", tmp_path / "models")
+    monkeypatch.setattr(train.C, "LIGHTROOM_CATALOG", None)  # ne skutečný katalog z tohohle počítače
     (tmp_path / "models").mkdir()
     scorer = ai.Scorer(aesthetic_weights=None, categories=None, pretrained=None)
     monkeypatch.setattr(pipeline, "prepare_scorer", lambda rep: (ai, scorer))

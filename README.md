@@ -123,7 +123,7 @@ python -m fotosort train
 ```
 
 Projde všechny akce v `_Foto\<rok>\` a zjistí, které fotky sis vybral:
-- **vybraná** = má export v `_upraveno` (párování podle čísla `DSC…` v názvu, jinak podle času v EXIFu), leží v `_vyber\uzke`, nebo má v XMP 5 ★,
+- **vybraná** = má export v `_upraveno` (párování podle čísla `DSC…` v názvu, jinak podle času v EXIFu), leží v `_vyber\uzke`, nebo má 5 ★ či vlajku „vybráno“ (z katalogu Lightroomu nebo z XMP),
 - **nevybraná** = ostatní fotky z `_vyber`, z kořene akce a z `_ke_smazani` (když jsi ji ještě nevysypal).
 
 Fotka z `_ke_smazani`, kterou máš vyexportovanou v `_upraveno`, se počítá jako vybraná (AI se spletla).
@@ -143,4 +143,7 @@ V okně je to panel „Osobní model“ na startu: seznam verzí, přepínač me
 (klikni do názvu) a mazání (zapnutý model smazat nejde). Model ze starší verze Fotosortu se sám
 převede na verzi „Původní model“.
 Embeddingy se ukládají do cache, takže opakovaný `train` (např. po pár nových akcích) je rychlý.
-5 ★ se čtou jen ze souborů: v Lightroomu je nejdřív ulož (Ctrl+S), jinak jsou jen v katalogu.
+5 ★ a vlajky „vybráno“ se čtou i z katalogu Lightroomu (`LIGHTROOM_CATALOG` v `config.py`, výchozí
+`Obrázky\Lightroom\Lightroom Catalog.lrcat`), takže je nemusíš ukládat do XMP (Ctrl+S). Katalog se jen
+zkopíruje do dočasné složky a čte se z kopie, originál se nemění. U fotky, která je v katalogu, rozhoduje
+katalog; ostatní se řídí XMP. Když katalog chybí nebo nejde přečíst, trénink jede jen podle souborů.

@@ -395,6 +395,7 @@ function renderTrained() {
         <div class="stat"><span>Exporty v _upraveno</span><b>${n(r.exports)}</b></div>
         <div class="stat"><span>Spárované s originálem</span><b>${n(r.matched)}</b></div>
         <div class="stat"><span>Nevybrané z _ke_smazani</span><b>${n(r.rejected || 0)}</b></div>
+        <div class="stat"><span>5 ★ / vlajky v katalogu LR</span><b>${r.catalog ? n(r.catalog_picks) : "–"}</b></div>
       </div>
       <p class="small">Použitelná je akce, kde zůstaly vybrané i nevybrané fotky. U akcí, kde jsi neupravené fotky smazal, není z čeho se učit, co nechceš.</p>
       ${missed > 0 ? `<div class="note warn">${ICON.warn}<span>${n(missed)} exportů jsem nespároval s originálem – buď originál už neexistuje, nebo export nemá v názvu DSC číslo ani čas v EXIFu. Např.: <span class="mono">${(r.missed_examples || []).map(esc).join(", ")}</span></span></div>` : ""}

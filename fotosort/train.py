@@ -1,7 +1,8 @@
 """Osobní model: z tvých starých akcí se naučí, které fotky si vybíráš.
 
-Labely bere jen ze souborů, katalog Lightroomu nepotřebuje:
-  vybraná = má export v _upraveno, leží v _vyber/uzke, nebo má v XMP 5 ★,
+Labely bere ze souborů a z katalogu Lightroomu (když ho najde):
+  vybraná = má export v _upraveno, leží v _vyber/uzke, nebo má 5 ★ / vlajku „vybráno“
+            (fotka v katalogu podle katalogu, ostatní podle XMP),
   nevybraná = ostatní fotky z kořene akce, z _vyber a z _ke_smazani.
 Fotky z _ke_smazani/slabe tam poslala sama AI (LAION nebo osobní model), takže se učí, ale do ověření
 proti LAION se nepočítají: LAION by tam „vyhrával sám se sebou“.
@@ -24,7 +25,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from . import config as C
-from . import xmp
+from . import lrcat, xmp
 from .media import Shot, collect_photos
 
 _DSC = re.compile(r"_?DSC\d+")
@@ -94,7 +95,8 @@ def match_exports(originals: list[Shot], exports: list[Shot]) -> tuple[set[int],
     return hit, missed
 
 
-def label_event(folder: Path) -> EventLabels:
+def label_event(folder: Path, catalog: dict[str, bool] | None = None) -> EventLabels:
+    """catalog: {lrcat.key(cesta): vybraná?} z katalogu Lightroomu; fotky mimo něj se řídí XMP."""
     shots = collect_photos(folder, recursive=False)
     if (folder / C.PHOTO_SUBFOLDER).is_dir():
         shots += collect_photos(folder / C.PHOTO_SUBFOLDER)  # vč. _vyber/uzke
@@ -107,7 +109,11 @@ def label_event(folder: Path) -> EventLabels:
 
     def picked(s: Shot) -> bool:
         parts = [p.lower() for p in s.files[0].parent.relative_to(folder).parts]
-        return id(s) in hit or C.NARROW_SUBFOLDER.lower() in parts or _five_stars(s)
+        return id(s) in hit or C.NARROW_SUBFOLDER.lower() in parts or starred(s)
+
+    def starred(s: Shot) -> bool:
+        in_cat = [catalog[k] for k in map(lrcat.key, s.files) if k in catalog] if catalog else []
+        return any(in_cat) if in_cat else _five_stars(s)  # katalog je novější než neuložené XMP
 
     def by_ai(s: Shot) -> bool:
         parts = [p.lower() for p in s.files[0].parent.relative_to(folder).parts]
@@ -301,7 +307,8 @@ def run(root: Path, rep) -> dict:
 
     from . import models, pipeline
 
-    events = [label_event(f) for f in event_folders(root)]
+    catalog = lrcat.load(C.LIGHTROOM_CATALOG, rep)
+    events = [label_event(f, catalog) for f in event_folders(root)]
     usable = [e for e in events if e.usable]
     exports = sum(e.exports for e in events)
     matched = sum(e.matched for e in events)
@@ -318,7 +325,7 @@ def run(root: Path, rep) -> dict:
                 + ", ".join(f"{ev}\\{n}" for ev, n in missed[:5]), "warn")
     result = {"events": len(events), "usable": len(usable), "exports": exports, "matched": matched,
               "missed_examples": [f"{ev}\\{n}" for ev, n in missed[:5]], "saved": False,
-              "rejected": rejected}
+              "rejected": rejected, "catalog": len(catalog), "catalog_picks": sum(catalog.values())}
     n_pos = sum(sum(e.labels) for e in usable)
     if len(usable) < MIN_EVENTS or n_pos < MIN_POSITIVES:
         result["error"] = (f"Na trénink je potřeba aspoň {MIN_EVENTS} použitelné akce a {MIN_POSITIVES} "

@@ -11,7 +11,7 @@ Pořadí a výběr rozhoduje Jakub.
 | 1 | Verze osobních modelů, přepínání a mazání v GUI | M | ✓ hotovo |
 | 2a | Výchozí názvy modelů (přejmenování) | S | ✓ hotovo |
 | 4 | `_ke_smazani` jako nevybrané fotky při tréninku | S–M | ✓ hotovo |
-| 6 | 5 ★ (a vlajky) z katalogu Lightroomu | M | další krok |
+| 6 | 5 ★ (a vlajky) z katalogu Lightroomu | M | ✓ hotovo |
 | 5 | Kontrola výsledku třídění v aplikaci (mřížka náhledů, vrácení fotky) | L | další krok |
 | 2b | Vlastní kritéria tréninku v GUI | M | až po 6 |
 
