@@ -1,78 +1,60 @@
 # Návrh nového vzhledu (roadmapa bod 7)
 
 Stav: **návrh ke schválení**, nic z toho zatím není v kódu.
-Vizuální mockup: https://claude.ai/artifact/KYF5srw587yYrkKHb5Bf26 (6 artboardů: Akce, Detail akce, Import, Modely, design systém, postranní panel).
+Mockup: https://claude.ai/artifact/KYF5srw587yYrkKHb5Bf26 (Knihovna, Kontrola akce, Import, Modely, design systém, horní lišta).
 
-## 1. Struktura a navigace
+Verze 2 (8. 12. 2026): první návrh vypadal jako generický SaaS dashboard (postranní menu s ikonami,
+tabulka, pilulky, indigo akcent, karty v kartách). Předělaný směr je **aplikace pro práci s fotkami**:
+fotky jsou obsah, rozhraní ustoupí.
 
-Dnes je všechno na jedné startovní stránce pod sebou (aktualizace, poslední třídění, karta, dva režimy,
-osobní model, seznam akcí) a ostatní obrazovky jsou „průchozí“. Návrh: **postranní panel** se třemi
-místy, kde věci bydlí, a jednou hlavní akcí.
+## 1. Struktura
 
-| Místo | Co tam je | Dnes |
+**Horní lišta s moduly** jako v Lightroomu: `Knihovna · Import · Modely`, vpravo běžící úloha
+(proužek + %), stav AI a nastavení. Celá šířka zbývá fotkám.
+
+| Modul | Úkol obrazovky | Co tam je |
 |---|---|---|
-| **Importovat z karty** (tlačítko nahoře v panelu) | Objeví se, když je vložená karta; jinak tichá nápověda „Vlož SD kartu“. | banner + karta „Import z SD karty“ |
-| **Akce** (domov) | Tabulka akcí s filtrem Vše / Neroztříděné / Roztříděné a hledáním. Řádek má jednu kontextovou akci (Roztřídit / Zkontrolovat) a „⋯“ (Průzkumník, Vrátit třídění). „Otevřít jinou složku…“ v hlavičce. Banner „X je roztříděná → Zkontrolovat výsledek“. | seznam + „Roztřídit existující složku“ + „Jiná akce…“ |
-| **Detail akce** | Záložky Ke smazání / Výběr ★★★ / Nejisté ★ / Souhrn. Mřížka náhledů s filtry podle důvodu, inspektor vpravo, „Vrátit do výběru“ (R). Nahoře Lightroom, Do Koše…, ⋯ Vrátit celé třídění. | obrazovka „Hotovo“ s čísly |
-| **Import** | Stejná logika jako dnes, ale volby třídění jsou shrnuté v jednom řádku („Vyvážená · AI · model X — Změnit…“), dvě tlačítka dole vpravo. | tři panely pod sebou |
-| **Modely** | Verze jako radio seznam s AUC proužkem, štítky „Používá se“ / „Horší než LAION“. Vpravo panel „Nový trénink“ s kritérii (roadmapa 2b). | panel na startu |
-| **Nastavení** | Knihovna, cesta k Lightroomu a katalogu, výchozí přísnost, pozadí náhledů. | rozeseté / config.py |
+| **Knihovna** (domov) | Najít akci a pokračovat tam, kde jsi skončil. | Mřížka akcí s mozaikou tří fotek, název, datum, počet, stav jedním řádkem („Zkontroluj 142 vyřazených“, „Neroztříděno“). Vložená karta je první dlaždice s tlačítkem Importovat. Filtr Vše / Ke kontrole / Neroztříděné, hledání, Otevřít složku… |
+| **Kontrola akce** (klik na akci) | Projít, co AI vyřadila, a vrátit chyby. | Vlevo skupiny (Vše vyřazené, Série, Neostré, Zavřené oči, Slabé podle AI, Vrácené; Výběr ★★★ / ★), uprostřed mřížka náhledů, vpravo vybraná fotka s důvodem a „Vrátit do výběru (R)“. Dole lišta se zkratkami a velikostí náhledů. Toast „… je zpátky ve výběru · Zpět“. Nahoře Lightroom, Smazat vyřazené…, ⋯ (Průzkumník, Vrátit celé třídění). |
+| **Import** | Rozdělit kartu na akce a pojmenovat je. | Dny focení jako sloupce s náhledy, mezi nimi klikací předěl = nová akce. Pod tím vzniklé akce s polem pro název a velikostí. Vpravo Kam (strom složek), Třídění (shrnutí + Změnit), Importovat a roztřídit / Jen importovat. |
+| **Modely** | Vybrat model a natrénovat nový. | Verze jako radio řádky s AUC a proužkem, „používá se“ / „méně přesný než LAION“. Vpravo Nový trénink s kritérii (bod 2b). |
 
-Spodek panelu: **běžící úloha** (mini progress, jde se na ni prokliknout), stav AI, nabídka aktualizace.
-Úloha tak neblokuje celé okno; plná obrazovka průběhu zůstane jako detail úlohy.
+Úloha (import, třídění, trénink) běží na pozadí a je vidět v horní liště; druhou úlohu spustit nejde.
 
-**Proč takhle:** každá funkce má jedno stálé místo, hlavní akce (import) je vždy na stejném místě
-a mřížka náhledů (bod 5) i kritéria tréninku (2b) mají připravené místo, takže se nebude znovu
-přestavovat start.
+## 2. Barvy
 
-**Kompromis:** postranní panel je víc stavu v JS (aktivní sekce, úloha na pozadí) než dnešní
-lineární tok. Za to přestane růst startovní stránka. Rozmysli si: má jít během importu/třídění
-procházet jiné akce, nebo úloha dál drží okno? (Návrh počítá s tím, že jde, ale spustit druhou
-úlohu nepůjde.)
+- **Čistá šedá R = G = B**, bez tónování. Pozadí `#161616`, panely `#1a1a1a`, lišty `#1c1c1c`,
+  okolí náhledů `#202020`, linky `#2a2a2a`, text `#e8e8e8` / `#c8c8c8` / `#a6a6a6` / `#8a8a8a` (min. 5,2 : 1).
+- **Žádný barevný akcent.** Hlavní akce je světlé tlačítko `#e8e8e8` s tmavým textem, výběr fotky,
+  aktivní modul a fokus jsou bílé. Nejvýš jedna hlavní akce na obrazovce.
+- **Stavy jen jako barva textu** se značkou: jantarová `#d9a441` neroztříděno / méně přesný,
+  zelená `#5bb974` používá se, červená `#ef7d74` nevratné akce. Nikdy jako plocha ani rámeček u fotky.
+- Pozadí náhledu: tmavé `#202020` / šedé 18 % `#777777` / černé.
 
-## 2. Barvy (nezkreslují fotky)
+## 3. Typografie, tvar
 
-- **Achromatická šedá, R = G = B**, žádné tónování do modra (běžný „moderní“ trik by posouval
-  vnímání vyvážení bílé). Škála `n-950 #121212` … `n-100 #ececec`, viz artboard 5.
-- **Okolí fotek `#262626`**, v inspektoru/lupě přepínač **Tmavé / Šedé 18 %** (`#777777`, L\* ≈ 50)
-  pro posouzení expozice.
-- **Žádná barva v sousedství fotky:** výběr = bílý obrys `#ececec`, důvod (Série, Neostrá…) je text
-  pod fotkou, ne barevný rámeček. Barevné rámy kolem fotek mění vnímaný tón (simultánní kontrast).
-- **Žádný barevný akcent** (rozhodnuto 8. 12.: indigo `#6366f1` je výchozí Tailwind a vypadá genericky).
-  Hlavní akce je plné světlé tlačítko `#ececec` s textem `#181818` (13 : 1), sekundární je tmavé
-  s okrajem. Fokus = 2 px `#ececec` obrys s mezerou, průběh = `#cfcfcf`. Nejvýš jedno primární
-  tlačítko na obrazovce, v řádcích tabulky jen sekundární. Barvu v UI mají jen stavy. Logo je neutrální.
-- **Stavy:** zelená výběr, jantarová nejisté/čeká, červená ke smazání, šedá neroztříděno; vždy
-  měkká pilulka + ikona/text (kontrast 5,4–7,3 : 1).
+- Segoe UI Variable, Cascadia Mono pro cesty a názvy souborů. Stupnice 20 / 16 / 14 / 13 / 12 px,
+  čísla `tabular-nums`.
+- Rohy: 2 px fotka, 4 px ovládání, 6 px plovoucí prvky. Žádné pilulky ani karty v kartách;
+  oddělení odstínem plochy a 1px linkou.
 
-## 3. Typografie, mezery
+## 4. Stavy, interakce, pohyb
 
-- Segoe UI Variable (nativní Windows), Cascadia Mono pro cesty a názvy souborů.
-- Stupnice 26 / 20 / 17 / 15 / 13 px; čísla `tabular-nums`.
-- Mezery 4 / 8 / 12 / 16 / 24 / 32 / 48; rohy 4 (fotka) / 6 / 8 / 10 / 14.
-- Cíle kliknutí ≥ 40 px, hlavní akce 44–48 px.
-
-## 4. Komponenty a stavy
-
-Tlačítko (primární / sekundární / tiché / nebezpečné „…“ / nebezpečné v dialogu / nedostupné),
-pilulka stavu, segmentový přepínač, záložky, tabulka akcí, náhled fotky (výchozí / hover /
-vybraný / vrácený), inspektor, panel, dialog, toast.
-
-Stavy jednotně: **načítání** = skeleton (spinner jen pro krátké čekání), **prázdno** = věta +
-jedna akce, **chyba** = červený panel s tím, co se stalo, co se (ne)změnilo a „Zkusit znovu“,
-**průběh** = proužek + krok + Zrušit.
+- **Načítání:** prázdná políčka ve tvaru fotek. **Prázdno:** věta + jedna akce. **Chyba:** co se stalo,
+  co se (ne)změnilo, Zkusit znovu. **Úloha:** proužek v horní liště, jde zrušit.
+- Zkratky v Kontrole: šipky, Mezerník lupa, R vrátit, Shift+klik víc fotek, Ctrl+Z zpět.
+- Klávesové akce bez animací. Stisk tlačítka scale 0,97 / 120 ms. Vrácená fotka zmizí za 150 ms
+  (opacity), toast 200 ms ease-out. `prefers-reduced-motion` nechá jen průhlednost.
 
 ## 5. Přístupnost
 
-- Kontrast textu ≥ 4,5 : 1 všude (nejsvětlejší nápověda `#8f8f8f` má 4,8 : 1 na panelu).
-- Fokus: 2 px `#ececec` obrys s odsazením na všem ovladatelném.
-- Mřížka: šipky = pohyb, Mezerník = velký náhled, R = vrátit do výběru, Shift+klik = víc fotek,
-  Ctrl+Z = zpět. Náhled je `<button>` s `aria-label` „DSC04512, Série 3/4“.
-- `prefers-reduced-motion` vypne spinnery a přechody.
+Kontrast ≥ 4,5 : 1, fokus 2 px bílý s odsazením, náhled je `<button>` s `aria-label`
+„DSC04512, série“, stavy vždy slovem, ne jen barvou, cíle kliknutí ≥ 32 px v lištách, 40–44 px u hlavních akcí.
 
-## 6. Postup implementace (až po schválení)
+## 6. Postup implementace (po schválení)
 
-1. Tokeny v `style.css` (přejmenovat na škálu `n-*`, staré aliasy zrušit) + neutrální logo. **S**
-2. Shell s postranním panelem, sekce Akce / Import / Modely / Nastavení, úloha na pozadí. **M**
-3. Detail akce se záložkami; mřížka náhledů a „Vrátit do výběru“ = roadmapa 5. **L**
-4. Panel „Nový trénink“ s kritérii = roadmapa 2b. **M**
+1. Tokeny v `style.css` + horní lišta s moduly, úloha na pozadí. **M**
+2. Knihovna s mozaikou (náhledy z `analyze.load_preview`, cache v `%LOCALAPPDATA%\fotosort\thumbs`). **M**
+3. Kontrola akce = roadmapa 5. **L**
+4. Import s dny jako sloupci náhledů. **M**
+5. Nový trénink s kritérii = roadmapa 2b. **M**
