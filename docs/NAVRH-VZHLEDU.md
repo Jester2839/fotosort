@@ -38,8 +38,10 @@ procházet jiné akce, nebo úloha dál drží okno? (Návrh počítá s tím, �
   pro posouzení expozice.
 - **Žádná barva v sousedství fotky:** výběr = bílý obrys `#ececec`, důvod (Série, Neostrá…) je text
   pod fotkou, ne barevný rámeček. Barevné rámy kolem fotek mění vnímaný tón (simultánní kontrast).
-- **Akcent indigo** zůstává (`#4f46e5` plocha tlačítka, `#818cf8` text/fokus), jen pro hlavní akci,
-  fokus a průběh; nejvýš jedno primární tlačítko na obrazovce. Logo je nově neutrální.
+- **Žádný barevný akcent** (rozhodnuto 8. 12.: indigo `#6366f1` je výchozí Tailwind a vypadá genericky).
+  Hlavní akce je plné světlé tlačítko `#ececec` s textem `#181818` (13 : 1), sekundární je tmavé
+  s okrajem. Fokus = 2 px `#ececec` obrys s mezerou, průběh = `#cfcfcf`. Nejvýš jedno primární
+  tlačítko na obrazovce, v řádcích tabulky jen sekundární. Barvu v UI mají jen stavy. Logo je neutrální.
 - **Stavy:** zelená výběr, jantarová nejisté/čeká, červená ke smazání, šedá neroztříděno; vždy
   měkká pilulka + ikona/text (kontrast 5,4–7,3 : 1).
 
@@ -63,7 +65,7 @@ jedna akce, **chyba** = červený panel s tím, co se stalo, co se (ne)změnilo 
 ## 5. Přístupnost
 
 - Kontrast textu ≥ 4,5 : 1 všude (nejsvětlejší nápověda `#8f8f8f` má 4,8 : 1 na panelu).
-- Fokus: 2 px `#818cf8` obrys s odsazením na všem ovladatelném.
+- Fokus: 2 px `#ececec` obrys s odsazením na všem ovladatelném.
 - Mřížka: šipky = pohyb, Mezerník = velký náhled, R = vrátit do výběru, Shift+klik = víc fotek,
   Ctrl+Z = zpět. Náhled je `<button>` s `aria-label` „DSC04512, Série 3/4“.
 - `prefers-reduced-motion` vypne spinnery a přechody.
