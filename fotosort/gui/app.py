@@ -61,7 +61,7 @@ class Api:
     def cards(self) -> list[dict]:
         return [{"path": str(c), "label": _volume_label(c)} for c in cards.find_cards()]
 
-    def _recent(self, limit: int = 6) -> list[dict]:
+    def _recent(self, limit: int = 60) -> list[dict]:
         """Naposledy změněné akce (podle složky akce a jejích přímých podsložek, ne podle názvu)."""
         if not self._root.is_dir():
             return []
@@ -75,7 +75,7 @@ class Api:
                 found.append((mtime, ev))
         found.sort(key=lambda t: t[0], reverse=True)
         return [{"name": ev.name, "path": str(ev), "culled": cull.is_culled(ev),
-                 "results": _summary_path(ev).exists(), "modified": mtime * 1000}
+                 "results": _summary_path(ev).exists(), "summary": _short_summary(ev), "modified": mtime * 1000}
                 for mtime, ev in found[:limit]]
 
     def choose_root(self) -> dict:
@@ -339,6 +339,15 @@ def _summary_path(folder: Path) -> Path:
     return folder / C.CULL_FOLDERS["delete"] / C.CULL_SUMMARY
 
 
+def _short_summary(folder: Path) -> dict | None:
+    """Čísla do řádku knihovny: kolik ve výběru / nejistých / ke smazání."""
+    try:
+        s = json.loads(_summary_path(folder).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    return {k: s.get(k, 0) for k in ("total", "good", "unsure", "delete", "untouched")}
+
+
 def _range(ev: Event) -> str:
     s, e = ev.start, ev.end
     return f"{s:%d.%m.%Y}" if s == e else f"{s:%d.%m.} – {e:%d.%m.%Y}"
@@ -365,7 +374,7 @@ def run(root: Path) -> int:
                                        buffering=1)
     api = Api(root)
     window = webview.create_window("Fotosort", url=str(WEB / "index.html"), js_api=api,
-                                   width=1280, height=860, min_size=(900, 640), background_color="#111214")
+                                   width=1280, height=860, min_size=(900, 640), background_color="#161616")
     api._window = window
     webview.start()
     return 0
