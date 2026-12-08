@@ -1,0 +1,60 @@
+# Návrh nového vzhledu (roadmapa bod 7)
+
+Stav: **návrh ke schválení**, nic z toho zatím není v kódu.
+Mockup: https://claude.ai/artifact/KYF5srw587yYrkKHb5Bf26 (Knihovna, Kontrola akce, Import, Modely, design systém, horní lišta).
+
+Verze 2 (8. 12. 2026): první návrh vypadal jako generický SaaS dashboard (postranní menu s ikonami,
+tabulka, pilulky, indigo akcent, karty v kartách). Předělaný směr je **aplikace pro práci s fotkami**:
+fotky jsou obsah, rozhraní ustoupí.
+
+## 1. Struktura
+
+**Horní lišta s moduly** jako v Lightroomu: `Knihovna · Import · Modely`, vpravo běžící úloha
+(proužek + %), stav AI a nastavení. Celá šířka zbývá fotkám.
+
+| Modul | Úkol obrazovky | Co tam je |
+|---|---|---|
+| **Knihovna** (domov) | Najít akci a pokračovat tam, kde jsi skončil. | Mřížka akcí s mozaikou tří fotek, název, datum, počet, stav jedním řádkem („Zkontroluj 142 vyřazených“, „Neroztříděno“). Vložená karta je první dlaždice s tlačítkem Importovat. Filtr Vše / Ke kontrole / Neroztříděné, hledání, Otevřít složku… |
+| **Kontrola akce** (klik na akci) | Projít, co AI vyřadila, a vrátit chyby. | Vlevo skupiny (Vše vyřazené, Série, Neostré, Zavřené oči, Slabé podle AI, Vrácené; Výběr ★★★ / ★), uprostřed mřížka náhledů, vpravo vybraná fotka s důvodem a „Vrátit do výběru (R)“. Dole lišta se zkratkami a velikostí náhledů. Toast „… je zpátky ve výběru · Zpět“. Nahoře Lightroom, Smazat vyřazené…, ⋯ (Průzkumník, Vrátit celé třídění). |
+| **Import** | Rozdělit kartu na akce a pojmenovat je. | Dny focení jako sloupce s náhledy, mezi nimi klikací předěl = nová akce. Pod tím vzniklé akce s polem pro název a velikostí. Vpravo Kam (strom složek), Třídění (shrnutí + Změnit), Importovat a roztřídit / Jen importovat. |
+| **Modely** | Vybrat model a natrénovat nový. | Verze jako radio řádky s AUC a proužkem, „používá se“ / „méně přesný než LAION“. Vpravo Nový trénink s kritérii (bod 2b). |
+
+Úloha (import, třídění, trénink) běží na pozadí a je vidět v horní liště; druhou úlohu spustit nejde.
+
+## 2. Barvy
+
+- **Čistá šedá R = G = B**, bez tónování. Pozadí `#161616`, panely `#1a1a1a`, lišty `#1c1c1c`,
+  okolí náhledů `#202020`, linky `#2a2a2a`, text `#e8e8e8` / `#c8c8c8` / `#a6a6a6` / `#8a8a8a` (min. 5,2 : 1).
+- **Žádný barevný akcent.** Hlavní akce je světlé tlačítko `#e8e8e8` s tmavým textem, výběr fotky,
+  aktivní modul a fokus jsou bílé. Nejvýš jedna hlavní akce na obrazovce.
+- **Stavy jen jako barva textu** se značkou: jantarová `#d9a441` neroztříděno / méně přesný,
+  zelená `#5bb974` používá se, červená `#ef7d74` nevratné akce. Nikdy jako plocha ani rámeček u fotky.
+- Pozadí náhledu: tmavé `#202020` / šedé 18 % `#777777` / černé.
+
+## 3. Typografie, tvar
+
+- Segoe UI Variable, Cascadia Mono pro cesty a názvy souborů. Stupnice 20 / 16 / 14 / 13 / 12 px,
+  čísla `tabular-nums`.
+- Rohy: 2 px fotka, 4 px ovládání, 6 px plovoucí prvky. Žádné pilulky ani karty v kartách;
+  oddělení odstínem plochy a 1px linkou.
+
+## 4. Stavy, interakce, pohyb
+
+- **Načítání:** prázdná políčka ve tvaru fotek. **Prázdno:** věta + jedna akce. **Chyba:** co se stalo,
+  co se (ne)změnilo, Zkusit znovu. **Úloha:** proužek v horní liště, jde zrušit.
+- Zkratky v Kontrole: šipky, Mezerník lupa, R vrátit, Shift+klik víc fotek, Ctrl+Z zpět.
+- Klávesové akce bez animací. Stisk tlačítka scale 0,97 / 120 ms. Vrácená fotka zmizí za 150 ms
+  (opacity), toast 200 ms ease-out. `prefers-reduced-motion` nechá jen průhlednost.
+
+## 5. Přístupnost
+
+Kontrast ≥ 4,5 : 1, fokus 2 px bílý s odsazením, náhled je `<button>` s `aria-label`
+„DSC04512, série“, stavy vždy slovem, ne jen barvou, cíle kliknutí ≥ 32 px v lištách, 40–44 px u hlavních akcí.
+
+## 6. Postup implementace (po schválení)
+
+1. Tokeny v `style.css` + horní lišta s moduly, úloha na pozadí. **M**
+2. Knihovna s mozaikou (náhledy z `analyze.load_preview`, cache v `%LOCALAPPDATA%\fotosort\thumbs`). **M**
+3. Kontrola akce = roadmapa 5. **L**
+4. Import s dny jako sloupci náhledů. **M**
+5. Nový trénink s kritérii = roadmapa 2b. **M**
