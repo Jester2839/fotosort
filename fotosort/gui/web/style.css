@@ -206,7 +206,7 @@ ol.howto { margin: 0; padding-left: 18px; display: flex; flex-direction: column;
 .tile.leaving { opacity: 0; }
 /* čtvercová buňka jako v Lightroomu: celá fotka na výšku i na šířku, nic se neořízne */
 .ph { position: relative; display: grid; place-items: center; aspect-ratio: 1; background: var(--photo-bg, var(--photo)); border-radius: 2px; overflow: hidden; }
-.ph img { position: absolute; inset: 6%; width: 88%; height: 88%; object-fit: contain; display: block; }
+.ph img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; display: block; }
 .ph-err { font-size: 12px; color: var(--hint); padding: 8px; text-align: center; }
 .tile[aria-selected="true"] .ph { box-shadow: 0 0 0 2px var(--text); }
 .tile:focus-visible { outline: none; }
@@ -217,7 +217,6 @@ ol.howto { margin: 0; padding-left: 18px; display: flex; flex-direction: column;
 .inspector { padding: 16px; border-left: 1px solid var(--line); background: var(--panel); overflow-y: auto;
   display: flex; flex-direction: column; gap: 16px; font-size: 13px; }
 .inspector .ph.big { aspect-ratio: 1; }
-.inspector .ph.big img { inset: 0; width: 100%; height: 100%; }
 .keys { height: 40px; flex: none; display: flex; align-items: center; gap: 18px; padding: 0 16px; border-top: 1px solid var(--line);
   background: var(--bar); font-size: 12px; color: var(--hint); white-space: nowrap; overflow-x: auto; }
 .keys kbd { margin-right: 3px; }
