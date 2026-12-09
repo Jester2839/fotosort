@@ -43,8 +43,11 @@ def load_preview(files: list[Path], edge: int = PREVIEW_EDGE) -> Image.Image:
             img = Image.open(io.BytesIO(thumb.data))
         else:
             img = Image.fromarray(thumb.data)
+    icc = img.info.get("icc_profile")  # pro náhledy v okně (správa barev); otočení a convert ho zahodí
     img = ImageOps.exif_transpose(img).convert("RGB")
     img.thumbnail((edge, edge))
+    if icc:
+        img.info["icc_profile"] = icc
     return img
 
 

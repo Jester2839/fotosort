@@ -41,3 +41,17 @@ def test_restore_refuses_kept_photo(event):  # noqa: F811
     assert main(["cull", str(event), "-y", "--bez-ai"]) == 0
     with pytest.raises(ValueError):
         review.restore(event, by_name(event)["DSC00202"]["id"])
+
+
+def test_thumb_keeps_icc_and_full_returns_original(tmp_path, monkeypatch):
+    import base64
+    import io
+
+    from PIL import Image, ImageCms
+    monkeypatch.setattr(review, "THUMB_DIR", tmp_path / "thumbs")
+    icc = ImageCms.ImageCmsProfile(ImageCms.createProfile("sRGB")).tobytes()
+    Image.new("RGB", (1200, 800), (200, 40, 40)).save(tmp_path / "DSC1.JPG", icc_profile=icc)
+    small = review.thumb(tmp_path, "DSC1.JPG", 200)
+    img = Image.open(io.BytesIO(base64.b64decode(small.split(",", 1)[1])))
+    assert img.info.get("icc_profile") == icc and max(img.size) == 200
+    assert base64.b64decode(review.full(tmp_path, "DSC1.JPG").split(",", 1)[1]) == (tmp_path / "DSC1.JPG").read_bytes()

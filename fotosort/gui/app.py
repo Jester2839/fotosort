@@ -213,6 +213,12 @@ class Api:
         except Exception as exc:  # poškozený soubor: políčko ukáže chybu, zbytek mřížky běží dál
             return {"failed": f"{type(exc).__name__}: {exc}"}
 
+    def full(self, folder: str, photo_id: str) -> dict:
+        try:
+            return {"src": review.full(Path(folder), photo_id)}
+        except Exception as exc:
+            return {"failed": f"{type(exc).__name__}: {exc}"}
+
     def restore(self, folder: str, photo_id: str) -> dict:
         return self._review_move(review.restore, folder, photo_id)
 

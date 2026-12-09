@@ -225,6 +225,12 @@ kbd.on-light { border-color: #9a9a9a; color: var(--bg); margin-left: 4px; }
 .loupe { position: fixed; inset: 0; z-index: 30; background: var(--photo-bg); display: flex; flex-direction: column; }
 .loupe img { flex: 1; min-height: 0; width: 100%; object-fit: contain; padding: 24px; }
 .loupe .spinner { margin: auto; }
+.loupe #lf-img { cursor: zoom-in; }
+.loupe-zoom { flex: 1; min-height: 0; display: flex; overflow: auto; cursor: zoom-out; touch-action: none; }
+.loupe-zoom.grab { cursor: grabbing; }
+.loupe-zoom img { display: block; margin: auto; max-width: none; padding: 0; flex: none; height: auto; user-select: none; -webkit-user-drag: none; }
+.loupe-wait { flex: 1; display: flex; align-items: center; justify-content: center; gap: 12px; color: var(--muted); }
+.loupe-wait .spinner { margin: 0; }
 .loupe-bar { display: flex; align-items: center; gap: 16px; padding: 10px 16px; background: rgba(22, 22, 22, .92); font-size: 13px; }
 .toast .btn.link { font-size: 13px; padding: 0 2px; }
 

@@ -702,14 +702,71 @@ function loadBig(p) {
 
 function renderLoupe() {
   const v = S.rv, p = v.focus && rvPhoto(v.focus);
-  if (!v.loupe || !p) { $("#modal").innerHTML = ""; v.loupe = false; return; }
+  if (!v.loupe || !p) { $("#modal").innerHTML = ""; v.loupe = false; v.zoom = null; return; }
   const why = p.group === "restored" ? `vráceno · ${GROUPS[p.was] || ""}` : GROUPS[p.group];
+  const z = v.zoom, src = z && fulls.get(p.id);
+  const body = !z ? (bigSrc(p) ? `<img id="lf-img" data-act="rv-zoom" alt="${esc(p.name)}" src="${bigSrc(p)}">` : '<span class="spinner"></span>')
+    : src ? `<div class="loupe-zoom" id="lz"><img id="lz-img" alt="${esc(p.name)} v plném rozlišení" src="${src}"></div>`
+    : `<div class="loupe-wait">${z.failed ? `Plné rozlišení nejde načíst: ${esc(z.failed)}` : '<span class="spinner"></span>Načítám plné rozlišení…'}</div>`;
   $("#modal").innerHTML = `<div class="loupe" data-act="rv-loupe-close" style="--photo-bg:${BGS[v.bg][1]}" role="dialog" aria-modal="true" aria-label="Lupa: ${esc(p.name)}">
-    ${bigSrc(p) ? `<img alt="${esc(p.name)}" src="${bigSrc(p)}">` : '<span class="spinner"></span>'}
+    ${body}
     <div class="loupe-bar"><span class="mono">${esc(p.name)}</span><span class="${isRejected(p) ? "st-bad" : ""}">${esc(why)}</span>
       ${p.note ? `<span class="hint">${esc(p.note)}</span>` : ""}<span class="grow"></span>
-      <span class="hint"><kbd>←</kbd><kbd>→</kbd> další · <kbd>R</kbd> vrátit · <kbd>Mezerník</kbd> zavřít</span></div></div>`;
-  loadBig(p);
+      <span class="hint">${z ? "1:1 · táhnutím posuneš · " : ""}klik nebo <kbd>Z</kbd> ${z ? "celá fotka" : "1:1"} · <kbd>←</kbd><kbd>→</kbd> další · <kbd>R</kbd> vrátit · <kbd>Mezerník</kbd> zavřít</span></div></div>`;
+  if (!z) { loadBig(p); return; }
+  if (!src) { loadFull(p); return; }
+  const img = $("#lz-img"), box = $("#lz");
+  const place = () => {  // 1:1 = jeden pixel fotky na jeden pixel monitoru, i při škálování Windows
+    img.style.width = `${img.naturalWidth / devicePixelRatio}px`;
+    box.scrollLeft = z.fx * img.offsetWidth - z.cx; box.scrollTop = z.fy * img.offsetHeight - z.cy;
+  };
+  img.complete ? place() : img.addEventListener("load", place, { once: true });
+  panning(box);
+}
+
+// Klik na celou fotku přiblíží na 1:1 v tom místě (klik na přiblíženou vrací celou, viz panning).
+function rvZoom(e) {
+  const v = S.rv;
+  const img = $("#lf-img");
+  let fx = 0.5, fy = 0.5, cx = innerWidth / 2, cy = (innerHeight - 44) / 2;
+  if (img && e.clientX != null) {
+    const r = img.getBoundingClientRect(), pad = 24, cw = r.width - 2 * pad, ch = r.height - 2 * pad;
+    const sc = Math.min(cw / img.naturalWidth, ch / img.naturalHeight), dw = img.naturalWidth * sc, dh = img.naturalHeight * sc;
+    const left = r.left + pad + (cw - dw) / 2, top = r.top + pad + (ch - dh) / 2;
+    fx = Math.min(1, Math.max(0, (e.clientX - left) / dw)); fy = Math.min(1, Math.max(0, (e.clientY - top) / dh));
+    cx = e.clientX; cy = e.clientY;
+  }
+  v.zoom = { fx, fy, cx, cy, dragged: false };
+  renderLoupe();
+}
+
+function panning(box) {
+  let start = null;
+  box.addEventListener("pointerdown", (e) => { start = { x: e.clientX, y: e.clientY, l: box.scrollLeft, t: box.scrollTop }; box.setPointerCapture(e.pointerId); box.classList.add("grab"); });
+  box.addEventListener("pointermove", (e) => {
+    if (!start) return;
+    const dx = e.clientX - start.x, dy = e.clientY - start.y;
+    if (Math.abs(dx) + Math.abs(dy) > 4 && S.rv.zoom) S.rv.zoom.dragged = true;
+    box.scrollLeft = start.l - dx; box.scrollTop = start.t - dy;
+  });
+  const end = () => {
+    if (!start) return; start = null; box.classList.remove("grab");
+    const img = $("#lz-img"), z = S.rv.zoom;
+    if (z && !z.dragged) { S.rv.zoom = null; renderLoupe(); return; }  // klik bez táhnutí = zpět na celou fotku
+    if (z) z.dragged = false;  // pamatuje si místo, další fotka v sérii se ukáže na stejném detailu
+    if (img && z) { z.cx = box.clientWidth / 2; z.cy = box.clientHeight / 2;
+      z.fx = (box.scrollLeft + z.cx) / img.offsetWidth; z.fy = (box.scrollTop + z.cy) / img.offsetHeight; }
+  };
+  box.addEventListener("pointerup", end); box.addEventListener("pointercancel", end);
+}
+
+const fulls = new Map();  // id → plné rozlišení, jen posledních pár (jsou velké)
+async function loadFull(p) {
+  const id = p.id, r = await window.pywebview.api.full(S.rv.folder, id).catch((e) => ({ failed: String(e) }));
+  const z = S.rv?.zoom;
+  if (!r?.src) { if (z && S.rv.focus === id) { z.failed = r?.failed || "neznámá chyba"; renderLoupe(); } return; }
+  fulls.set(id, r.src); if (fulls.size > 4) fulls.delete(fulls.keys().next().value);
+  if (S.rv.loupe && z && S.rv.focus === id) renderLoupe();
 }
 
 // --- výběr a přesuny ---
@@ -789,6 +846,8 @@ function rvKey(e) {
   else if (k === "ArrowDown" && !v.loupe) rvMove(rvColumns());
   else if (k === "ArrowUp" && !v.loupe) rvMove(-rvColumns());
   else if (k === " ") { v.loupe = !v.loupe && !!v.focus; renderLoupe(); }
+  else if ((k === "z" || k === "Z") && !e.ctrlKey && !e.metaKey && v.loupe) { if (v.zoom) { v.zoom = null; renderLoupe(); } else rvZoom({}); }
+  else if (k === "Escape" && v.zoom) { v.zoom = null; renderLoupe(); }
   else if (k === "Escape" && v.loupe) { v.loupe = false; renderLoupe(); }
   else if ((k === "r" || k === "R") && !e.ctrlKey) { const items = [...v.sel].map(rvPhoto).filter((p) => p && isRejected(p)); if (items.length) rvApply(items); }
   else if ((k === "z" || k === "Z") && (e.ctrlKey || e.metaKey)) rvUndo();
@@ -898,7 +957,8 @@ async function act(name, el, e = {}) {
       rvInspector(); break;
     case "rv-restore": rvApply([...S.rv.sel].map(rvPhoto).filter((p) => p && isRejected(p))); break;
     case "rv-unrestore": rvApply([...S.rv.sel].map(rvPhoto).filter((p) => p && p.group === "restored")); break;
-    case "rv-loupe-close": S.rv.loupe = false; renderLoupe(); break;
+    case "rv-loupe-close": if (e.target.closest(".loupe-zoom, .loupe-bar")) break; S.rv.loupe = false; renderLoupe(); break;
+    case "rv-zoom": rvZoom(e); break;
     case "rv-undo": $("#toast").hidden = true; rvUndo(); break;
     case "rv-bg": S.rv.bg = RV_PREFS.bg = el.dataset.bg; localStorage.setItem("fotosort.review", JSON.stringify(RV_PREFS)); render(); break;
     case "results": {

@@ -13,8 +13,12 @@ import hashlib
 import io
 import json
 import os
+import threading
 from datetime import datetime
 from pathlib import Path
+
+import rawpy
+from PIL import Image
 
 from . import config as C
 from .analyze import load_preview
@@ -102,24 +106,46 @@ def _item(folder: Path, files: list[Path], group: str, note: str, was: str = "")
             "was": was, "files": [f.name for f in files]}
 
 
+def _files(path: Path) -> list[Path]:
+    files = [p for p in path.parent.iterdir() if p.stem.upper() == path.stem.upper() and p.suffix.lower() in C.PHOTO_EXTS]
+    return sorted(files, key=lambda p: p.suffix.lower() not in C.RAW_EXTS)
+
+
+def full(folder: Path, photo_id: str) -> str:
+    """Plné rozlišení pro lupu 1:1: JPG tak, jak je (i s ICC profilem), u samotného RAW vyvolání přes rawpy.
+
+    Na disk se nekešuje (24 Mpx je ~8 MB na fotku), okno si drží posledních pár.
+    """
+    files = _files(folder / photo_id)
+    jpg = next((f for f in files if f.suffix.lower() not in C.RAW_EXTS), None)
+    if jpg:
+        data = jpg.read_bytes()
+    else:
+        with rawpy.imread(str(files[0])) as raw:
+            rgb = raw.postprocess(use_camera_wb=True, output_bps=8)  # výstup sRGB, otočení podle EXIF už je v něm
+        buf = io.BytesIO()
+        Image.fromarray(rgb).save(buf, "JPEG", quality=92)
+        data = buf.getvalue()
+    return "data:image/jpeg;base64," + base64.b64encode(data).decode()
+
+
 def thumb(folder: Path, photo_id: str, edge: int = 400) -> str:
     """Náhled jako data URL. Cache na disku podle názvu, velikosti a času změny souboru."""
     path = folder / photo_id
     stat = path.stat()
-    # bez složky v klíči: vrácená (přesunutá) fotka má stejný náhled a nemusí se počítat znovu
-    key = hashlib.sha1(f"{path.name}|{stat.st_size}|{stat.st_mtime_ns}|{edge}".encode()).hexdigest()
+    # bez složky v klíči: vrácená (přesunutá) fotka má stejný náhled a nemusí se počítat znovu; v2 = s ICC profilem
+    key = hashlib.sha1(f"v2|{path.name}|{stat.st_size}|{stat.st_mtime_ns}|{edge}".encode()).hexdigest()
     cached = THUMB_DIR / key[:2] / f"{key}.jpg"
     try:
         data = cached.read_bytes()
     except OSError:
-        files = [p for p in path.parent.iterdir()
-                 if p.stem.upper() == path.stem.upper() and p.suffix.lower() in C.PHOTO_EXTS]
-        img = load_preview(files, edge)
+        img = load_preview(_files(path), edge)
         buf = io.BytesIO()
-        img.save(buf, "JPEG", quality=85)
+        # ICC profil zůstane, aby okno (WebView2) přepočítalo barvy na profil monitoru; bez profilu = sRGB
+        img.save(buf, "JPEG", quality=85, icc_profile=img.info.get("icc_profile"))
         data = buf.getvalue()
         cached.parent.mkdir(parents=True, exist_ok=True)
-        tmp = cached.with_suffix(f".{os.getpid()}.part")  # víc vláken najednou nesmí zapsat půlku souboru
+        tmp = cached.with_suffix(f".{os.getpid()}-{threading.get_ident()}.part")  # víc vláken najednou nesmí zapsat půlku souboru
         tmp.write_bytes(data)
         os.replace(tmp, cached)
     return "data:image/jpeg;base64," + base64.b64encode(data).decode()
