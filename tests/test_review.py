@@ -1,0 +1,43 @@
+import pytest
+
+from fotosort import cull, review
+from fotosort.cli import main
+
+from .test_cull import event  # noqa: F401  (fixture)
+
+
+def by_name(folder):
+    return {p["name"]: p for p in review.photos(folder)["photos"]}
+
+
+def test_restore_unrestore_and_undo(event, tmp_path, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(review, "THUMB_DIR", tmp_path / "thumbs")
+    before = sorted(p.name for p in event.iterdir() if p.is_file())
+    assert main(["cull", str(event), "-y", "--bez-ai"]) == 0
+
+    p = by_name(event)
+    assert p["DSC00100"]["group"] == "neostre" and p["DSC00100"]["note"].startswith("ostrost")
+    assert p["DSC00202"]["group"] == "kept"
+    assert review.thumb(event, p["DSC00100"]["id"], 200).startswith("data:image/jpeg;base64,")
+    assert len(list((tmp_path / "thumbs").rglob("*.jpg"))) == 1
+
+    new_id = review.restore(event, p["DSC00100"]["id"])
+    assert new_id == "_vyber/DSC00100.ARW"
+    assert (event / "_vyber" / "DSC00100.JPG").exists()
+    r = by_name(event)["DSC00100"]
+    assert r["group"] == "restored" and r["was"] == "neostre"
+
+    back = review.unrestore(event, new_id)
+    assert back == "_ke_smazani/neostre/DSC00100.ARW"
+    assert by_name(event)["DSC00100"]["group"] == "neostre"
+
+    review.restore(event, back)  # vrácená fotka nesmí rozbít vrácení celého třídění
+    assert main(["cull", str(event), "--undo"]) == 0
+    assert sorted(p.name for p in event.iterdir() if p.is_file()) == before
+    assert not (event / "_ke_smazani").exists() and not cull.is_culled(event)
+
+
+def test_restore_refuses_kept_photo(event):  # noqa: F811
+    assert main(["cull", str(event), "-y", "--bez-ai"]) == 0
+    with pytest.raises(ValueError):
+        review.restore(event, by_name(event)["DSC00202"]["id"])

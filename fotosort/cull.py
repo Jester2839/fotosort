@@ -269,6 +269,7 @@ def undo(folder: Path) -> int:
             os.replace(src, dst)
             restored += 1
     log_path.unlink()
+    (folder / C.CULL_FOLDERS["delete"] / C.CULL_RESTORED).unlink(missing_ok=True)  # po undo už nic vrácené není
     for top in (*C.CULL_FOLDERS.values(), *C.LEGACY_CULL_FOLDERS):
         base = folder / top
         for sub in sorted(base.glob("**/"), reverse=True) if base.exists() else []:

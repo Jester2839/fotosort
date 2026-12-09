@@ -18,7 +18,7 @@ from pathlib import Path
 
 import webview
 
-from .. import cards, cull, models, pipeline, train, updater
+from .. import cards, cull, models, pipeline, review, train, updater
 from .. import config as C
 from ..grouping import shooting_days, split_by_cuts, suggest_cuts
 from ..importer import Event, ImportAborted, check_free_space, library_index, run_import, split_new, total_bytes
@@ -198,6 +198,32 @@ class Api:
         except (OSError, ValueError):
             return {"error": "Výsledek třídění se nenašel (složka je roztříděná starší verzí, nebo už ne)."}
         return {"results": [summary]}
+
+    # --- kontrola výsledku -------------------------------------------------------------------
+
+    def review(self, folder: str) -> dict:
+        path = cull.event_folder(Path(folder))
+        if not path.is_dir():
+            return {"error": f"Složka neexistuje: {folder}"}
+        return review.photos(path)
+
+    def thumb(self, folder: str, photo_id: str, edge: int = 400) -> dict:
+        try:
+            return {"src": review.thumb(Path(folder), photo_id, int(edge))}
+        except Exception as exc:  # poškozený soubor: políčko ukáže chybu, zbytek mřížky běží dál
+            return {"failed": f"{type(exc).__name__}: {exc}"}
+
+    def restore(self, folder: str, photo_id: str) -> dict:
+        return self._review_move(review.restore, folder, photo_id)
+
+    def unrestore(self, folder: str, photo_id: str) -> dict:
+        return self._review_move(review.unrestore, folder, photo_id)
+
+    def _review_move(self, fn, folder: str, photo_id: str) -> dict:
+        try:
+            return {"id": fn(Path(folder), photo_id)}
+        except (ValueError, OSError) as exc:
+            return {"error": str(exc)}
 
     def undo(self, folder: str) -> dict:
         try:
