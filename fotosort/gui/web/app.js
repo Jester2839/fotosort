@@ -100,13 +100,13 @@ function topbar() {
 function eventInfo(r) {
   const m = /^(\d{4})-(\d{2})-(\d{2})_(.+)$/.exec(r.name);
   const s = r.summary;
-  const state = !r.culled ? "none" : s && s.delete ? "review" : "ok";
+  const state = !r.culled ? "none" : s && s.delete && !s.reviewed ? "review" : "ok";
   return {
     ...r, state,
     title: m ? m[4].replace(/_/g, " ") : r.name,
     date: m ? `${+m[3]}. ${+m[2]}. ${m[1]}` : "",
     short: r.path.split(/[\\/]/).slice(-2).join("\\"),
-    status: state === "review" ? `● Zkontroluj ${n(s.delete)} vyřazených` : state === "ok" ? "Roztříděno" : "○ Neroztříděno",
+    status: state === "review" ? `● Zkontroluj ${n(s.delete)} vyřazených` : state === "ok" ? (s?.reviewed ? "✓ Zkontrolováno" : "Roztříděno") : "○ Neroztříděno",
   };
 }
 
@@ -541,7 +541,7 @@ async function openReview(folder) {
   go("review");
   const r = await call("review", folder);
   if (!r) { S.rv.failed = "Složku akce se nepodařilo načíst."; render(); return; }
-  Object.assign(S.rv, { folder: r.folder, name: r.name, photos: r.photos });
+  Object.assign(S.rv, { folder: r.folder, name: r.name, photos: r.photos, reviewed: r.reviewed, hasSummary: r.summary });
   if (!r.photos.some(isRejected)) S.rv.group = r.photos.some((p) => p.group === "restored") ? "restored" : "good";
   if (!rvList().length) S.rv.group = (r.photos[0] || {}).group || "rejected";
   rvSelect(rvList()[0]?.name);
@@ -570,6 +570,7 @@ function renderReview() {
   const head = `<div class="subbar"><button class="icon-btn" data-act="home" aria-label="Zpět do knihovny">${ICON.back}</button>
       <h1>${esc(title)}</h1><span class="hint num">${v.photos ? `${n(v.photos.length)} fotek · ${n(rejected)} vyřazených` : ""}</span>
       <span class="grow"></span>
+      ${v.hasSummary ? `<button class="btn" data-act="rv-reviewed" aria-pressed="${!!v.reviewed}" title="${v.reviewed ? "Kliknutím zase označíš ke kontrole" : "Knihovna u akce přestane hlásit vyřazené ke kontrole"}">${v.reviewed ? `${ICON.check} Zkontrolováno` : "Označit jako zkontrolované"}</button>` : ""}
       ${S.init.lightroom ? '<button class="btn" data-act="lightroom">Lightroom</button>' : ""}
       ${rejected ? `<button class="btn danger" data-act="trash" data-path="${esc(v.folder)}" data-count="${rejected}">Smazat vyřazené…</button>` : ""}
       <button class="icon-btn" data-act="menu" data-path="${esc(v.folder)}" data-culled="1" data-delete="${rejected ? 1 : ""}" data-summary="1"
@@ -854,6 +855,10 @@ function rvRefresh(keepScroll = true) {
   if (S.rv.loupe) renderLoupe();
 }
 
+function rvRerender() {  // celá obrazovka znovu, ale mřížka zůstane, kde byla
+  const top = $("#rv-scroll")?.scrollTop; render(); if (top) $("#rv-scroll").scrollTop = top;
+}
+
 function rvMove(delta) {
   const list = rvList(); if (!list.length) return;
   const i = list.findIndex((p) => p.name === S.rv.focus);
@@ -1035,7 +1040,13 @@ async function act(name, el, e = {}) {
     case "rv-loupe-close": if (e.target.closest(".loupe-zoom, .loupe-bar")) break; S.rv.loupe = false; renderLoupe(); break;
     case "rv-zoom": rvZoom(e); break;
     case "rv-undo": $("#toast").hidden = true; rvUndo(); break;
-    case "rv-bg": S.rv.bg = RV_PREFS.bg = el.dataset.bg; localStorage.setItem("fotosort.review", JSON.stringify(RV_PREFS)); render(); break;
+    case "rv-reviewed": {
+      const on = !S.rv.reviewed;
+      if (await call("set_reviewed", S.rv.folder, on)) { S.rv.reviewed = on; rvRerender();
+        if (on) toast("Akce je zkontrolovaná.", true, { label: "Zpět do knihovny", act: "home" }); }
+      break;
+    }
+    case "rv-bg": S.rv.bg = RV_PREFS.bg = el.dataset.bg; localStorage.setItem("fotosort.review", JSON.stringify(RV_PREFS)); rvRerender(); break;
     case "results": {
       const r = await call("results", el.dataset.path);
       if (r) { modal(""); S.results = r; go("done"); } break;

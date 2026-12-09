@@ -22,6 +22,7 @@ import rawpy
 from PIL import Image
 
 from . import config as C
+from . import xmp
 from .analyze import load_preview
 from .cull import REASONS
 from .models import MODEL_DIR
@@ -109,7 +110,8 @@ def photos(folder: Path) -> dict:
         it["series_keeper"] = it["name"].upper() in keepers
     # shortcut: řazení podle názvu (DSC čísla jdou po sobě), ne podle EXIF času – u 2000 fotek je to okamžité
     items.sort(key=lambda x: x["name"])
-    return {"folder": str(folder), "name": folder.name, "photos": items, "culled": (_trash(folder) / C.CULL_LOG).exists()}
+    return {"folder": str(folder), "name": folder.name, "photos": items, "culled": (_trash(folder) / C.CULL_LOG).exists(),
+            "reviewed": _reviewed(folder), "summary": (_trash(folder) / C.CULL_SUMMARY).exists()}
 
 
 def _item(folder: Path, files: list[Path], group: str, note: str, was: str = "") -> dict:
@@ -201,8 +203,38 @@ def restore(folder: Path, photo_id: str) -> str:
         rows[stem] = {"stem": Path(photo_id).stem, "duvod": reason, "poznamka": note,
                       "kdy": datetime.now().isoformat(timespec="seconds")}
         _write_restored(folder, rows)
+        _tag_restored(folder, new_id, note)
     _bump_summary(folder, reason, -1)
     return new_id
+
+
+def _tag_restored(folder: Path, photo_id: str, note: str) -> None:
+    """Vrácená fotka dostane ★ a klíčové slovo Fotosort|Vráceno, ať je v Lightroomu vidět. Zápis jde do logu (undo)."""
+    files = _files(folder / photo_id)
+    written = xmp.write(files, C.XMP_RATING["unsure"], [(C.KEYWORD_ROOT, C.RESTORED_KEYWORD)])
+    if written is None:  # cizí XMP (třeba z Lightroomu) nepřepisujeme
+        return
+    with (_trash(folder) / C.CULL_LOG).open("a", newline="", encoding="utf-8") as fh:
+        csv.writer(fh).writerow([written.relative_to(folder).as_posix(), "xmp", "unsure", note])
+
+
+def set_reviewed(folder: Path, reviewed: bool) -> bool:
+    """Akce označená jako zkontrolovaná: Knihovna u ní přestane hlásit „Zkontroluj N vyřazených“."""
+    path = _trash(folder) / C.CULL_SUMMARY
+    try:
+        s = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return False  # třídění starší verzí bez souhrnu: Knihovna u něj stav ke kontrole stejně neukazuje
+    s["reviewed"] = reviewed
+    path.write_text(json.dumps(s, ensure_ascii=False), encoding="utf-8")
+    return True
+
+
+def _reviewed(folder: Path) -> bool:
+    try:
+        return bool(json.loads((_trash(folder) / C.CULL_SUMMARY).read_text(encoding="utf-8")).get("reviewed"))
+    except (OSError, ValueError):
+        return False
 
 
 def reject(folder: Path, photo_id: str) -> str:
