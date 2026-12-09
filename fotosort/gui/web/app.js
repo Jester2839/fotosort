@@ -138,8 +138,10 @@ function renderLibrary() {
     <div class="toolbar">
       <div class="tabs" role="tablist" aria-label="Zobrazit">${tabs}</div>
       <span class="grow"></span>
-      <div class="tabs" role="group" aria-label="Počet akcí"><span class="lbl" aria-hidden="true">Posledních</span>${[5, 15, 30, 0].map((x) =>
-        `<button data-act="lib-limit" data-n="${x}" aria-pressed="${S.libLimit === x}" title="${x ? `Jen ${x} naposledy změněných akcí` : "Všechny akce"}">${x || "Vše"}</button>`).join("")}</div>
+      <div class="limit" role="group" aria-label="Počet akcí" title="Napiš číslo, nebo šipky ↑↓ / kolečko myši">
+        <label>Posledních <input type="number" min="1" max="9999" step="1" inputmode="numeric" data-lib-limit
+          value="${S.libLimit || ""}" placeholder="–" aria-label="Počet naposledy změněných akcí, prázdné = všechny"> akcí</label>
+        <button data-act="lib-limit" data-n="0" aria-pressed="${!S.libLimit}">Vše</button></div>
       <div class="seg" role="group" aria-label="Zobrazení">
         <button class="icon-btn" data-act="lib-view" data-view="grid" aria-pressed="${grid}" title="Karty s náhledy">${ICON.grid}</button>
         <button class="icon-btn" data-act="lib-view" data-view="list" aria-pressed="${!grid}" title="Seznam">${ICON.list}</button></div>
@@ -251,6 +253,15 @@ async function coverPump() {
       if (m) m.insertAdjacentHTML("afterbegin", coverImgs(path));
     })().finally(() => { coverLoading--; coverPump(); });
   }
+}
+
+// Vlastní počet akcí: jen překreslí výpis, ať políčko neztratí fokus. Prázdné, 0 nebo nesmysl = všechny.
+function setLimit(v) {
+  const x = Math.floor(+v);
+  S.libLimit = Number.isFinite(x) && x > 0 ? Math.min(x, 9999) : 0;
+  localStorage.setItem("fotosort.libLimit", S.libLimit);
+  $('.limit [data-act="lib-limit"]')?.setAttribute("aria-pressed", !S.libLimit);
+  renderRows();
 }
 
 function updateHtml() {
@@ -1123,7 +1134,7 @@ async function act(name, el, e = {}) {
     case "job": go("progress"); break;
     case "filter": S.filter = el.dataset.f; renderLibrary(); break;
     case "lib-limit": S.libLimit = +el.dataset.n; localStorage.setItem("fotosort.libLimit", S.libLimit); renderLibrary();
-      $(`.tabs [data-act="lib-limit"][data-n="${S.libLimit}"]`)?.focus(); break;
+      $('.limit [data-act="lib-limit"]')?.focus(); break;
     case "lib-view": S.libView = el.dataset.view; localStorage.setItem("fotosort.libView", S.libView); renderLibrary();
       $(`[data-act="lib-view"][data-view="${S.libView}"]`)?.focus(); break;
     case "menu": openMenu(el); break;
@@ -1216,6 +1227,12 @@ document.addEventListener("click", (e) => {
   if (el.dataset.act === "close-modal-bg" && e.target !== el) return;  // klik do dialogu, ne na pozadí
   act(el.dataset.act === "close-modal-bg" ? "close-modal" : el.dataset.act, el, e);
 });
+document.addEventListener("wheel", (e) => {  // kolečko nad číslem mění počet o 1
+  const t = e.target.closest?.("[data-lib-limit]"); if (!t) return;
+  e.preventDefault();
+  const v = Math.max(1, Math.min(9999, (+t.value || 0) + (e.deltaY < 0 ? 1 : -1)));
+  t.value = v; setLimit(v);
+}, { passive: false });
 document.addEventListener("dblclick", (e) => {
   const t = e.target.closest("#rv-grid .tile");
   if (t) { S.rv.loupe = true; renderLoupe(); }
@@ -1230,6 +1247,7 @@ document.addEventListener("input", (e) => {
   const t = e.target;
   if (t.dataset.name != null) { S.names[+t.dataset.name] = t.value; refreshPreview(300); }
   if (t.dataset.search != null) { S.query = t.value; renderRows(); }
+  if (t.dataset.libLimit != null) setLimit(t.value);
   if (t.dataset.trainName != null) S.train.name = t.value;
   if (t.dataset.rvSize != null) { S.rv.size = RV_PREFS.size = +t.value; $(".rv").style.setProperty("--thumb", `${t.value}px`);
     localStorage.setItem("fotosort.review", JSON.stringify(RV_PREFS)); }
