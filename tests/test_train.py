@@ -145,3 +145,36 @@ def test_model_versions_switch_rename_delete_and_migrate(tmp_path, monkeypatch):
     assert [m["id"] for m in train.list_models()] == ["20261207_120000"]
     with pytest.raises(ValueError):
         train.set_active("../neco")
+
+
+def test_label_event_custom_criteria(tmp_path):
+    ev = tmp_path / "2026" / "260703_test"
+    v = ev / "_vyber"
+    jpg(v / "DSC00001.JPG", "2026:07:03 10:00:01")                    # má export
+    four = jpg(v / "DSC00002.JPG", "2026:07:03 10:00:02")             # 4 ★
+    xmp.write([four], 4, [])
+    jpg(v / "DSC00003.JPG", "2026:07:03 10:00:03")                    # vrácená při kontrole
+    jpg(ev / "_upraveno" / "DSC00001-Edit.jpg", "2026:07:03 10:00:01")
+    jpg(ev / "_ke_smazani" / "neostre" / "DSC00009.JPG")
+    (ev / "_ke_smazani" / "_vraceno.csv").write_text("stem,duvod,poznamka,kdy\nDSC00003,slabe,,\n", encoding="utf-8")
+
+    crit = train.criteria({"exports": False, "min_rating": 4, "restored": True, "rejected": False})
+    lab = train.label_event(ev, None, crit)
+    got = {s.stem: l for s, l in zip(lab.shots, lab.labels)}
+    assert got == {"DSC00001": 0, "DSC00002": 1, "DSC00003": 1}     # bez _ke_smazani, export nerozhoduje
+    assert lab.rejected == 0
+    assert train.describe(crit) == "úzké, 4 ★, vlajka, vrácené, bez _ke_smazani"
+
+
+def test_criteria_validation_and_years(tmp_path):
+    with pytest.raises(ValueError):
+        train.criteria({"exports": False, "narrow": False, "min_rating": 0, "flag": False})
+    with pytest.raises(ValueError):
+        train.criteria({"min_rating": 3})                             # 3 ★ píše sám Fotosort
+    assert train.criteria(None) == train.DEFAULT_CRITERIA
+    assert train.criteria({"years": [2026, 2024]})["years"] == [2024, 2026]
+    for y in ("2023", "2024", "2025"):
+        (tmp_path / y / f"{y}_akce").mkdir(parents=True)
+    (tmp_path / "2022").mkdir()                                       # rok bez akcí
+    assert train.library_years(tmp_path) == [2023, 2024, 2025]
+    assert [e.parent.name for e in train.event_folders(tmp_path, [2024, 2025])] == ["2024", "2025"]

@@ -26,8 +26,8 @@ def key(path: Path | str) -> str:
     return os.path.normcase(os.path.normpath(str(path)))
 
 
-def read_picks(catalog: Path) -> dict[str, bool]:
-    """{cesta fotky: vybraná?} pro všechny fotky v katalogu. Vybraná = 5 ★ nebo vlajka „vybráno“."""
+def read_picks(catalog: Path) -> dict[str, tuple[int, bool]]:
+    """{cesta fotky: (hvězdičky, vlajka „vybráno“)} pro všechny fotky v katalogu."""
     with tempfile.TemporaryDirectory() as tmp:
         copy = Path(tmp) / "katalog.lrcat"
         shutil.copyfile(catalog, copy)
@@ -40,10 +40,10 @@ def read_picks(catalog: Path) -> dict[str, bool]:
             rows = db.execute(_QUERY).fetchall()
         finally:
             db.close()
-    return {key(p): (rating or 0) >= 5 or pick == 1 for p, rating, pick in rows}
+    return {key(p): (int(rating or 0), pick == 1) for p, rating, pick in rows}
 
 
-def load(catalog: Path | None, rep) -> dict[str, bool]:
+def load(catalog: Path | None, rep) -> dict[str, tuple[int, bool]]:
     """Jako read_picks, ale chyba je jen varování (prázdný slovník = řídit se soubory)."""
     if not catalog or not catalog.exists():
         if catalog:
@@ -54,5 +54,6 @@ def load(catalog: Path | None, rep) -> dict[str, bool]:
     except (OSError, sqlite3.Error) as exc:
         rep.log(f"Katalog Lightroomu nejde přečíst ({exc}), 5 ★ beru jen z XMP.", "warn")
         return {}
-    rep.log(f"Katalog Lightroomu: {len(picks)} fotek, z toho {sum(picks.values())} s 5 ★ nebo vlajkou.")
+    best = sum(r >= 5 or f for r, f in picks.values())
+    rep.log(f"Katalog Lightroomu: {len(picks)} fotek, z toho {best} s 5 ★ nebo vlajkou.")
     return picks

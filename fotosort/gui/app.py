@@ -56,6 +56,8 @@ class Api:
             "strictness": C.DEFAULT_STRICTNESS,
             "model": train.model_info(),
             "models": train.list_models(),
+            "years": train.library_years(self._root),
+            "criteria": train.DEFAULT_CRITERIA,
         }
 
     def cards(self) -> list[dict]:
@@ -262,12 +264,16 @@ class Api:
 
     # --- osobní model -----------------------------------------------------------------------
 
-    def start_train(self) -> dict:
-        return self._start(self._train_job)
+    def start_train(self, crit: dict | None = None, name: str = "") -> dict:
+        try:
+            crit = train.criteria(crit)
+        except (ValueError, TypeError) as exc:
+            return {"error": str(exc)}
+        return self._start(self._train_job, crit, name)
 
-    def _train_job(self) -> None:
+    def _train_job(self, crit: dict, name: str) -> None:
         self._emit(type="stage", stage="train")
-        result = train.run(self._root, _Reporter(self))
+        result = train.run(self._root, _Reporter(self), crit, name)
         pipeline._scorer = None  # další třídění načte nový (nebo žádný) osobní model
         self._emit(type="done", train=result, model=train.model_info(), models=train.list_models())
 

@@ -32,6 +32,7 @@ const S = {
   scan: null, scanCard: "", scanError: "", cuts: new Set(), names: [], preview: null,
   opts: { sort: true, ai: true, categories: false, strictness: 2 },
   job: null, results: null, update: null, updating: false,
+  train: null,  // rozpracovaná kritéria nového tréninku { crit, name }
 };
 const pct0 = (x) => `${Math.round(x * 100)} %`;
 const dec = (x) => (x == null ? "–" : x.toFixed(2).replace(".", ","));  // model bez .json metadat nemá AUC
@@ -347,7 +348,7 @@ function renderModels() {
   const laion = list.find((x) => x.laion_auc != null)?.laion_auc;
   const bar = (auc, on) => (auc == null ? "" : `<span class="track ${on ? "" : "dim"}"><span style="width:${Math.max(2, Math.min(100, (auc - 0.5) * 300))}%"></span></span>`);
   const meta = (x) => [x.date ? new Date(x.date).toLocaleDateString("cs-CZ") : "",
-    x.photos != null ? `${n(x.photos)} fotek z ${n(x.trained_events)} akcí` : ""].filter(Boolean).join(" · ");
+    x.photos != null ? `${n(x.photos)} fotek z ${n(x.trained_events)} akcí` : "", x.criteria_text || ""].filter(Boolean).join(" · ");
   const rows = list.map((x) => `<div class="mrow">
       <input type="radio" name="model" data-model="${esc(x.id)}" ${x.active ? "checked" : ""} aria-label="Použít ${esc(x.name)}">
       <span class="stack" style="gap:3px;min-width:0"><span class="row" style="gap:0;flex-wrap:nowrap">
@@ -375,14 +376,62 @@ function renderModels() {
     </main>
     <aside class="aside" aria-labelledby="novy">
       <h2 id="novy" style="font-size:16px;color:var(--text)">Nový trénink</h2>
-      <div class="stack" style="gap:10px;font-size:13px;color:var(--body);line-height:1.5">
-        <p><span class="muted">Za vybranou fotku se bere</span> export v _upraveno, fotka v _vyber\\uzke, 5 ★ a vlajka „vybráno“ v Lightroomu.</p>
-        <p><span class="muted">Za nevybranou</span> zbytek _vyber a fotky v _ke_smazani.</p>
-        <p class="hint">Vlastní výběr kritérií přibude později.</p></div>
+      ${trainForm(ai && !j)}
       <span class="grow"></span>
       <span class="hint">Starší modely zůstanou. Nový se zapne, jen když je přesnější než LAION.</span>
-      <button class="btn primary big" data-act="train" ${ai && !j ? "" : "disabled"}>${j ? `Úloha běží${j.total ? ` · ${jobPct(j)} %` : "…"}` : list.length ? "Natrénovat nový model" : "Natrénovat"}</button>
+      <button class="btn primary big" data-act="train" ${ai && !j && hasPositive(S.train.crit) ? "" : "disabled"}>${j ? `Úloha běží${j.total ? ` · ${jobPct(j)} %` : "…"}` : list.length ? "Natrénovat nový model" : "Natrénovat"}</button>
     </aside></div>`;
+}
+
+const POSITIVE = ["exports", "narrow", "min_rating", "flag", "restored"];
+const hasPositive = (c) => POSITIVE.some((k) => c[k]);
+
+function trainForm(on) {
+  // Výchozí kritéria = ta, se kterými vznikl poslední model, ať jde snadno zkusit jen jednu změnu.
+  if (!S.train) S.train = { crit: { ...S.init.criteria, ...(S.init.models?.[0]?.criteria || {}) }, name: "" };
+  const c = S.train.crit, years = S.init.years || [], dis = on ? "" : "disabled";
+  const [from, to] = c.years || [years[0], years[years.length - 1]];
+  const box = (k, label, hint) => `<label class="check"><input type="checkbox" data-crit="${k}" ${c[k] ? "checked" : ""} ${dis}>
+    <span>${label}${hint ? `<br><span class="hint">${hint}</span>` : ""}</span></label>`;
+  const yearSel = (k, val) => `<select data-crit="${k}" ${dis} aria-label="${k === "from" ? "Od roku" : "Do roku"}" style="width:auto">
+    ${years.map((y) => `<option ${y === val ? "selected" : ""}>${y}</option>`).join("")}</select>`;
+  return `<div class="stack" style="gap:18px;font-size:13px;color:var(--body);line-height:1.5">
+    <label class="field">Název modelu
+      <input type="text" data-train-name value="${esc(S.train.name)}" placeholder="Model ${(S.init.models || []).length + 1} · dnešní datum" maxlength="60" ${dis}></label>
+    <fieldset class="crit"><legend>Vybraná fotka je <span class="hint">(stačí jedno)</span></legend>
+      ${box("exports", "Export v _upraveno", "Fotky, které jsi upravil")}
+      ${box("narrow", "Ve složce _vyber\\uzke")}
+      <label class="check"><input type="checkbox" data-crit="stars" ${c.min_rating ? "checked" : ""} ${dis}>
+        <span class="row" style="gap:8px;flex-wrap:nowrap">Hodnocení
+          <select data-crit="min_rating" ${dis || (c.min_rating ? "" : "disabled")} aria-label="Kolik hvězdiček" style="width:auto;height:28px">
+            <option value="4" ${c.min_rating === 4 ? "selected" : ""}>aspoň 4 ★</option>
+            <option value="5" ${c.min_rating !== 4 ? "selected" : ""}>5 ★</option></select></span></label>
+      ${box("flag", "Vlajka „vybráno“ v Lightroomu")}
+      ${box("restored", "Vrácená při kontrole", "AI ji vyřadila a tys ji vrátil do výběru")}
+      ${hasPositive(c) ? "" : '<span class="st-bad" role="alert">Vyber aspoň jedno, jinak se model nemá z čeho učit.</span>'}
+    </fieldset>
+    <fieldset class="crit"><legend>Nevybraná fotka je</legend>
+      <span>Zbytek _vyber</span>
+      ${box("rejected", "I fotky v _ke_smazani", "Co vyřadilo třídění nebo ty při kontrole")}
+    </fieldset>
+    ${years.length > 1 ? `<fieldset class="crit"><legend>Akce z let</legend>
+      <span class="row" style="gap:8px">${yearSel("from", from)} až ${yearSel("to", to)}</span>
+      <span class="hint">Když se tvůj vkus změnil, nech jen poslední roky.</span></fieldset>` : ""}
+  </div>`;
+}
+
+function setCrit(t) {
+  const c = S.train.crit, k = t.dataset.crit, years = S.init.years || [];
+  if (k === "stars") c.min_rating = t.checked ? 5 : 0;
+  else if (k === "min_rating") c.min_rating = +t.value;
+  else if (k === "from" || k === "to") {
+    const [a, b] = c.years || [years[0], years[years.length - 1]];
+    const y = k === "from" ? [+t.value, b] : [a, +t.value];
+    y.sort((p, q) => p - q);
+    c.years = y[0] <= years[0] && y[1] >= years[years.length - 1] ? null : y;  // celé období = bez omezení
+  } else c[k] = t.checked;
+  renderModels();
+  $(`[data-crit="${k}"]`)?.focus();  // překreslení by jinak vzalo fokus klávesnici
 }
 
 function deleteModelDialog(id, name) {
@@ -512,9 +561,10 @@ function renderTrained() {
         <div><span>Použitelné</span><b>${n(r.usable)}</b></div>
         <div><span>Exporty v _upraveno</span><b>${n(r.exports)}</b></div>
         <div><span>Spárované s originálem</span><b>${n(r.matched)}</b></div>
-        <div><span>Nevybrané z _ke_smazani</span><b>${n(r.rejected || 0)}</b></div>
-        <div><span>5 ★ / vlajky v katalogu LR</span><b>${r.catalog ? n(r.catalog_picks) : "–"}</b></div>
+        <div><span>Nevybrané z _ke_smazani</span><b>${r.criteria?.rejected === false ? "–" : n(r.rejected || 0)}</b></div>
+        <div><span>★ / vlajky v katalogu LR</span><b>${r.catalog ? n(r.catalog_picks) : "–"}</b></div>
       </div>
+      ${r.criteria ? `<p class="hint">Vybraná fotka: ${esc(r.criteria_text)}.</p>` : ""}
       <p class="hint">Použitelná je akce, kde zůstaly vybrané i nevybrané fotky. U akcí, kde jsi neupravené fotky smazal, není z čeho se učit, co nechceš.</p>
       ${missed > 0 ? `<div class="notice warn"><div class="t"><span>${n(missed)} exportů jsem nespároval s originálem – buď originál už neexistuje, nebo export nemá v názvu DSC číslo ani čas v EXIFu. Např.: <span class="mono">${(r.missed_examples || []).map(esc).join(", ")}</span></span></div></div>` : ""}
     </section>
@@ -1068,7 +1118,7 @@ async function act(name, el, e = {}) {
         S.results.results = S.results.results.map((x) => x.folder === el.dataset.path ? { ...x, delete: 0, reasons: {} } : x); render(); }
       break;
     }
-    case "train": { const r = await call("start_train"); if (r) beginJob("train", 1); break; }
+    case "train": { const r = await call("start_train", S.train.crit, S.train.name); if (r) { S.train.name = ""; beginJob("train", 1); } break; }
     case "delete-model": deleteModelDialog(el.dataset.id, el.dataset.name); break;
     case "do-delete-model": {
       const r = await modelCall("delete_model", el.dataset.id); modal("");
@@ -1106,6 +1156,7 @@ document.addEventListener("input", (e) => {
   const t = e.target;
   if (t.dataset.name != null) { S.names[+t.dataset.name] = t.value; refreshPreview(300); }
   if (t.dataset.search != null) { S.query = t.value; renderRows(); }
+  if (t.dataset.trainName != null) S.train.name = t.value;
   if (t.dataset.rvSize != null) { S.rv.size = RV_PREFS.size = +t.value; $(".rv").style.setProperty("--thumb", `${t.value}px`);
     localStorage.setItem("fotosort.review", JSON.stringify(RV_PREFS)); }
   if (t.dataset.opt === "strictness") {
@@ -1125,6 +1176,7 @@ document.addEventListener("change", async (e) => {
     return;
   }
   if (t.dataset.rename != null) { if (await modelCall("rename_model", t.dataset.rename, t.value)) render(); return; }
+  if (t.dataset.crit != null) { setCrit(t); return; }
   if (t.type !== "checkbox" || !t.dataset.opt) return;
   S.opts[t.dataset.opt] = t.checked;
 });
