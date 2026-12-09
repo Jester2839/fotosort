@@ -27,9 +27,17 @@ def test_restore_unrestore_and_undo(event, tmp_path, monkeypatch):  # noqa: F811
     r = by_name(event)["DSC00100"]
     assert r["group"] == "restored" and r["was"] == "neostre"
 
-    back = review.unrestore(event, new_id)
+    back = review.reject(event, new_id)
     assert back == "_ke_smazani/neostre/DSC00100.ARW"
     assert by_name(event)["DSC00100"]["group"] == "neostre"
+
+    kept = by_name(event)["DSC00202"]  # ponechaná ze série 200–203
+    assert kept["series_keeper"] and by_name(event)["DSC00200"]["keeper"] == "DSC00202"
+    rid = review.reject(event, kept["id"])
+    assert rid == "_ke_smazani/rucne/DSC00202.JPG" and by_name(event)["DSC00202"]["group"] == "rucne"
+    assert review.restore(event, rid) == "_vyber/DSC00202.JPG"
+    assert by_name(event)["DSC00202"]["group"] == "kept"  # ruční vyřazení vrácené zpět není chyba AI
+    review.reject(event, "_vyber/DSC00202.JPG")
 
     review.restore(event, back)  # vrácená fotka nesmí rozbít vrácení celého třídění
     assert main(["cull", str(event), "--undo"]) == 0
@@ -37,10 +45,12 @@ def test_restore_unrestore_and_undo(event, tmp_path, monkeypatch):  # noqa: F811
     assert not (event / "_ke_smazani").exists() and not cull.is_culled(event)
 
 
-def test_restore_refuses_kept_photo(event):  # noqa: F811
+def test_restore_refuses_kept_photo_and_reject_refuses_rejected(event):  # noqa: F811
     assert main(["cull", str(event), "-y", "--bez-ai"]) == 0
     with pytest.raises(ValueError):
         review.restore(event, by_name(event)["DSC00202"]["id"])
+    with pytest.raises(ValueError):
+        review.reject(event, by_name(event)["DSC00100"]["id"])
 
 
 def test_thumb_keeps_icc_and_full_returns_original(tmp_path, monkeypatch):

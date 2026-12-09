@@ -222,8 +222,8 @@ class Api:
     def restore(self, folder: str, photo_id: str) -> dict:
         return self._review_move(review.restore, folder, photo_id)
 
-    def unrestore(self, folder: str, photo_id: str) -> dict:
-        return self._review_move(review.unrestore, folder, photo_id)
+    def reject(self, folder: str, photo_id: str) -> dict:
+        return self._review_move(review.reject, folder, photo_id)
 
     def _review_move(self, fn, folder: str, photo_id: str) -> dict:
         try:

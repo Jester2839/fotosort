@@ -2,7 +2,7 @@
 
 Vrácení je obyčejný přesun zapsaný do _fotosort_log.csv, takže „Vrátit třídění“ (cull.undo)
 dál vrátí celou akci do stavu před tříděním. Vrácené fotky se navíc pamatují v _vraceno.csv
-(chyby AI, hodí se pro trénink).
+a ručně vyřazené v _vyrazeno.csv (chyby AI, hodí se pro trénink).
 """
 
 from __future__ import annotations
@@ -13,6 +13,7 @@ import hashlib
 import io
 import json
 import os
+import re
 import threading
 from datetime import datetime
 from pathlib import Path
@@ -26,7 +27,8 @@ from .cull import REASONS
 from .models import MODEL_DIR
 
 THUMB_DIR = MODEL_DIR.parent / "thumbs"
-GROUP_ORDER = ["serie", "neostre", "zavrene_oci", "slabe", "expozice", "chyba"]
+GROUP_ORDER = ["serie", "neostre", "zavrene_oci", "slabe", "expozice", "chyba", "rucne"]
+_KEEPER = re.compile(r"ponechán (\S+)")  # poznámka série z cull.decide: „série 4 snímků, ponechán DSC00202“
 
 
 def _trash(folder: Path) -> Path:
@@ -54,16 +56,16 @@ def _log_rows(folder: Path) -> list[dict]:
         return []
 
 
-def _restored(folder: Path) -> dict[str, dict]:
+def _restored(folder: Path, name: str = C.CULL_RESTORED) -> dict[str, dict]:
     try:
-        with (_trash(folder) / C.CULL_RESTORED).open(encoding="utf-8") as fh:
+        with (_trash(folder) / name).open(encoding="utf-8") as fh:
             return {r["stem"].upper(): r for r in csv.DictReader(fh)}
     except OSError:
         return {}
 
 
-def _write_restored(folder: Path, rows: dict[str, dict]) -> None:
-    path = _trash(folder) / C.CULL_RESTORED
+def _write_restored(folder: Path, rows: dict[str, dict], name: str = C.CULL_RESTORED) -> None:
+    path = _trash(folder) / name
     with path.open("w", newline="", encoding="utf-8") as fh:
         w = csv.DictWriter(fh, ["stem", "duvod", "poznamka", "kdy"])
         w.writeheader()
@@ -74,7 +76,8 @@ def photos(folder: Path) -> dict:
     """Všechny fotky akce s tím, kam je třídění dalo a proč.
 
     group: důvod vyřazení (serie, neostre…), "restored" (vrácené), "good" / "unsure" (★★★ / ★ ve výběru),
-    "kept" (ve výběru bez AI hodnocení).
+    "kept" (ve výběru bez AI hodnocení), "rucne" (vyřazené při kontrole).
+    keeper: u fotky ze série název ponechaného snímku; series_keeper: tuhle fotku série ponechala.
     """
     notes, buckets = {}, {}
     for row in _log_rows(folder):
@@ -96,6 +99,14 @@ def photos(folder: Path) -> dict:
             items.append(_item(folder, files, "restored", r["poznamka"], was=r["duvod"]))
         else:
             items.append(_item(folder, files, buckets.get(stem, "kept"), notes.get(stem, "")))
+    keepers = {}
+    for it in items:
+        m = _KEEPER.search(it["note"]) if "serie" in (it["group"], it["was"]) else None
+        if m:
+            it["keeper"] = m.group(1)
+            keepers[m.group(1).upper()] = True
+    for it in items:
+        it["series_keeper"] = it["name"].upper() in keepers
     # shortcut: řazení podle názvu (DSC čísla jdou po sobě), ne podle EXIF času – u 2000 fotek je to okamžité
     items.sort(key=lambda x: x["name"])
     return {"folder": str(folder), "name": folder.name, "photos": items, "culled": (_trash(folder) / C.CULL_LOG).exists()}
@@ -181,23 +192,38 @@ def restore(folder: Path, photo_id: str) -> str:
     note = next((r["poznamka"] for r in reversed(_log_rows(folder))
                  if r["do"] == photo_id and r["duvod"] == reason), "")
     new_id = _move(folder, photo_id, folder / C.PHOTO_SUBFOLDER, "vraceno", note)
-    rows = _restored(folder)
-    rows[Path(photo_id).stem.upper()] = {"stem": Path(photo_id).stem, "duvod": reason, "poznamka": note,
-                                         "kdy": datetime.now().isoformat(timespec="seconds")}
-    _write_restored(folder, rows)
+    stem = Path(photo_id).stem.upper()
+    manual = _restored(folder, C.CULL_REJECTED)
+    if manual.pop(stem, None):  # ručně vyřazenou jen vracíme zpátky, chyba AI to není
+        _write_restored(folder, manual, C.CULL_REJECTED)
+    else:
+        rows = _restored(folder)
+        rows[stem] = {"stem": Path(photo_id).stem, "duvod": reason, "poznamka": note,
+                      "kdy": datetime.now().isoformat(timespec="seconds")}
+        _write_restored(folder, rows)
     _bump_summary(folder, reason, -1)
     return new_id
 
 
-def unrestore(folder: Path, photo_id: str) -> str:
-    """Zpět: vrácenou fotku dá zase do _ke_smazani/<původní důvod>."""
+def reject(folder: Path, photo_id: str) -> str:
+    """Fotku z výběru dá do _ke_smazani. Vrácenou (dřív vyřazenou AI) vrátí pod původní důvod."""
+    if Path(photo_id).parts[0] == C.CULL_FOLDERS["delete"]:
+        raise ValueError("Fotka už je vyřazená.")
+    stem = Path(photo_id).stem.upper()
     rows = _restored(folder)
-    row = rows.pop(Path(photo_id).stem.upper(), None)
-    if not row:
-        raise ValueError("Tahle fotka nebyla vrácená.")
-    new_id = _move(folder, photo_id, _trash(folder) / row["duvod"], row["duvod"], row["poznamka"])
-    _write_restored(folder, rows)
-    _bump_summary(folder, row["duvod"], +1)
+    row = rows.pop(stem, None)
+    if row:
+        new_id = _move(folder, photo_id, _trash(folder) / row["duvod"], row["duvod"], row["poznamka"])
+        _write_restored(folder, rows)
+        _bump_summary(folder, row["duvod"], +1)
+        return new_id
+    note = "vyřazeno při kontrole"
+    new_id = _move(folder, photo_id, _trash(folder) / "rucne", "rucne", note)
+    manual = _restored(folder, C.CULL_REJECTED)
+    manual[stem] = {"stem": Path(photo_id).stem, "duvod": "rucne", "poznamka": note,
+                    "kdy": datetime.now().isoformat(timespec="seconds")}
+    _write_restored(folder, manual, C.CULL_REJECTED)
+    _bump_summary(folder, "rucne", +1)
     return new_id
 
 

@@ -526,12 +526,14 @@ function renderTrained() {
 // políčka, která jsou (skoro) vidět, max. 4 najednou; Python je kešuje na disku.
 
 const GROUPS = { serie: "Série", neostre: "Neostré", zavrene_oci: "Zavřené oči", slabe: "Slabé podle AI",
-  expozice: "Přepálené JPG", chyba: "Nejde načíst", restored: "Vrácené", good: "Výběr ★★★", unsure: "Nejisté ★", kept: "Bez hodnocení" };
-const REJECTED = ["serie", "neostre", "zavrene_oci", "slabe", "expozice", "chyba"];
+  expozice: "Přepálené JPG", chyba: "Nejde načíst", rucne: "Vyřazené při kontrole", restored: "Vrácené", good: "Výběr ★★★", unsure: "Nejisté ★", kept: "Bez hodnocení" };
+const REJECTED = ["serie", "neostre", "zavrene_oci", "slabe", "expozice", "chyba", "rucne"];
 const BGS = { dark: ["Tmavé", "#202020"], gray: ["Šedé 18 %", "#777777"], black: ["Černé", "#000000"] };
 const RV_PREFS = JSON.parse(localStorage.getItem("fotosort.review") || "{}");
 const isRejected = (p) => REJECTED.includes(p.group);
-const inGroup = (p, g) => (g === "rejected" ? isRejected(p) : p.group === g);
+// Série ukazuje i ponechané a vrácené snímky, aby šly porovnat vedle sebe (a v lupě 1:1 šipkami).
+const inGroup = (p, g) => (g === "rejected" ? isRejected(p) : g === "serie" ? p.group === g || p.was === g || p.series_keeper : p.group === g);
+const why = (p) => (p.group === "restored" ? `vráceno · ${GROUPS[p.was] || ""}` : !isRejected(p) && p.series_keeper ? "ponecháno ze série" : GROUPS[p.group]);
 
 async function openReview(folder) {
   S.rv = { folder, name: "", photos: null, group: "rejected", sel: new Set(), anchor: null, focus: null,
@@ -542,18 +544,18 @@ async function openReview(folder) {
   Object.assign(S.rv, { folder: r.folder, name: r.name, photos: r.photos });
   if (!r.photos.some(isRejected)) S.rv.group = r.photos.some((p) => p.group === "restored") ? "restored" : "good";
   if (!rvList().length) S.rv.group = (r.photos[0] || {}).group || "rejected";
-  rvSelect(rvList()[0]?.id);
+  rvSelect(rvList()[0]?.name);
   render();
 }
 
 const rvList = () => S.rv.photos.filter((p) => inGroup(p, S.rv.group));
-const rvPhoto = (id) => S.rv.photos.find((p) => p.id === id);
+const rvPhoto = (id) => S.rv.photos.find((p) => p.name === id);
 function rvSelect(id, mode = "") {
   const v = S.rv, list = rvList();
   if (!id) { v.sel.clear(); v.focus = v.anchor = null; return; }
   if (mode === "range" && v.anchor) {
-    const a = list.findIndex((p) => p.id === v.anchor), b = list.findIndex((p) => p.id === id);
-    v.sel = new Set(list.slice(Math.min(a, b), Math.max(a, b) + 1).map((p) => p.id));
+    const a = list.findIndex((p) => p.name === v.anchor), b = list.findIndex((p) => p.name === id);
+    v.sel = new Set(list.slice(Math.min(a, b), Math.max(a, b) + 1).map((p) => p.name));
   } else if (mode === "toggle") {
     v.sel.has(id) ? v.sel.delete(id) : v.sel.add(id); v.anchor = id;
   } else { v.sel = new Set([id]); v.anchor = id; }
@@ -587,7 +589,7 @@ function renderReview() {
     </div>
     <footer class="keys">
       <span><kbd>←</kbd><kbd>→</kbd><kbd>↑</kbd><kbd>↓</kbd> procházet</span><span><kbd>Mezerník</kbd> lupa</span>
-      <span><kbd>R</kbd> vrátit do výběru</span><span><kbd>Shift</kbd>+klik víc fotek</span><span><kbd>Ctrl</kbd>+<kbd>Z</kbd> zpět</span>
+      <span><kbd>R</kbd> vrátit do výběru</span><span><kbd>X</kbd> vyřadit</span><span><kbd>Shift</kbd>+klik víc fotek</span><span><kbd>Ctrl</kbd>+<kbd>Z</kbd> zpět</span>
       <span class="grow"></span>
       <span class="tabs" role="radiogroup" aria-label="Pozadí náhledů">${Object.entries(BGS).map(([k, [l]]) =>
         `<button role="radio" aria-checked="${v.bg === k}" aria-selected="${v.bg === k}" data-act="rv-bg" data-bg="${k}">${l}</button>`).join("")}</span>
@@ -597,7 +599,7 @@ function renderReview() {
 }
 
 function rvGroups() {
-  const v = S.rv, c = (g) => v.photos.filter((p) => inGroup(p, g)).length;
+  const v = S.rv, c = (g) => v.photos.filter((p) => inGroup(p, g) && (!REJECTED.includes(g) || isRejected(p))).length;
   const item = (g, label, sub = false) => {
     const k = c(g);
     if (sub && !k) return "";
@@ -620,11 +622,10 @@ function rvGrid() {
   }
   grid.setAttribute("role", "listbox");
   grid.innerHTML = list.map((p) => {
-    const why = p.group === "restored" ? `vráceno · ${GROUPS[p.was] || ""}` : GROUPS[p.group];
-    return `<button class="tile" role="option" data-act="rv-pick" data-id="${esc(p.id)}" aria-selected="${v.sel.has(p.id)}"
-        aria-label="${esc(p.name)}, ${esc(why)}" tabindex="${p.id === v.focus ? 0 : -1}">
-      <span class="ph">${thumbs.has(p.id) ? `<img alt="" src="${thumbs.get(p.id)}">` : ""}</span>
-      <span class="cap"><span class="mono">${esc(p.name)}</span><span>${esc(why)}</span></span></button>`;
+    return `<button class="tile" role="option" data-act="rv-pick" data-id="${esc(p.name)}" aria-selected="${v.sel.has(p.name)}"
+        aria-label="${esc(p.name)}, ${esc(why(p))}" tabindex="${p.name === v.focus ? 0 : -1}">
+      <span class="ph">${thumbs.has(p.name) ? `<img alt="" src="${thumbs.get(p.name)}">` : ""}</span>
+      <span class="cap"><span class="mono">${esc(p.name)}</span><span class="${isRejected(p) ? "" : "kept"}">${esc(why(p))}</span></span></button>`;
   }).join("");
   rvObserve();
 }
@@ -633,27 +634,38 @@ function rvInspector() {
   const v = S.rv, box = $("#rv-inspector"); if (!box) return;
   const sel = [...v.sel].map(rvPhoto).filter(Boolean);
   if (!sel.length) { box.innerHTML = '<p class="hint">Vyber fotku vlevo v mřížce.</p>'; return; }
-  const back = sel.filter(isRejected).length;
+  const back = sel.filter(isRejected).length, out = sel.length - back;
   if (sel.length > 1) {
     box.innerHTML = `<h2>Vybráno ${n(sel.length)} ${plural(sel.length, "fotka", "fotky", "fotek")}</h2>
       <p class="hint">${back ? `${n(back)} z nich ${plural(back, "je vyřazená", "jsou vyřazené", "je vyřazených")}.` : "Žádná z nich není vyřazená."}</p>
       <span class="grow"></span>
-      ${back ? `<button class="btn primary big" data-act="rv-restore">Vrátit ${n(back)} do výběru <kbd class="on-light">R</kbd></button>` : ""}`;
+      ${back ? `<button class="btn primary big" data-act="rv-restore">Vrátit ${n(back)} do výběru <kbd class="on-light">R</kbd></button>` : ""}
+      ${out ? `<button class="btn big" data-act="rv-reject">Vyřadit ${n(out)} <kbd>X</kbd></button>` : ""}`;
     return;
   }
   const p = sel[0];
-  const why = p.group === "restored" ? `Vráceno do výběru · původně ${GROUPS[p.was] || ""}` : GROUPS[p.group];
+  const label = p.group === "restored" ? `Vráceno do výběru · původně ${GROUPS[p.was] || ""}` : why(p);
+  const keeper = p.keeper && rvPhoto(p.keeper);
+  const series = keeper ? `<div class="stack" style="gap:6px"><span class="hint">Ponechaná ze série</span>
+      <button class="pair" data-act="rv-jump" data-id="${esc(keeper.name)}" aria-label="Zobrazit ponechanou ${esc(keeper.name)}">
+        <span class="ph">${bigSrc(keeper) ? `<img alt="" src="${bigSrc(keeper)}">` : ""}</span>
+        <span class="stack" style="gap:2px"><span class="mono">${esc(keeper.name)}</span><span class="hint">${esc(why(keeper))}</span></span></button></div>`
+    : p.series_keeper && !isRejected(p) ? '<span class="hint">Tenhle snímek série zůstal ve výběru. V lupě 1:1 přepneš šipkami na ostatní snímky série na stejném detailu.</span>' : "";
   box.innerHTML = `<div class="ph big" id="rv-big">${bigSrc(p) ? `<img alt="${esc(p.name)}" src="${bigSrc(p)}">` : ""}</div>
     <div class="stack" style="gap:4px"><b class="mono" style="font-size:14px">${esc(p.name)}</b>
-      <span class="${isRejected(p) ? "st-bad" : p.group === "restored" ? "st-good" : ""}">${esc(why)}</span>
+      <span class="${isRejected(p) ? "st-bad" : p.group === "restored" ? "st-good" : ""}">${esc(label)}</span>
       ${p.note ? `<span class="hint">${esc(p.note)}</span>` : ""}</div>
     <div class="stack" style="gap:2px"><span class="hint">Soubory</span>${p.files.map((f) => `<span class="mono" style="font-size:12px;color:var(--body)">${esc(f)}</span>`).join("")}</div>
+    ${series}
     <span class="grow"></span>
     ${isRejected(p) ? '<button class="btn primary big" data-act="rv-restore">Vrátit do výběru <kbd class="on-light">R</kbd></button>'
-      : p.group === "restored" ? '<button class="btn big" data-act="rv-unrestore">Zpět do vyřazených</button>'
-      : '<span class="hint">Ve výběru. Hvězdičky upravíš v Lightroomu.</span>'}
+      : `<button class="btn big" data-act="rv-reject">${p.group === "restored" ? "Zpět do vyřazených" : "Vyřadit"} <kbd>X</kbd></button>`}
     <button class="btn link" style="align-self:flex-start;color:var(--muted)" data-act="open" data-path="${esc(v.folder + "\\" + p.id.split("/").slice(0, -1).join("\\"))}">Otevřít složku v Průzkumníku</button>`;
   loadBig(p);
+  if (keeper && !bigSrc(keeper)) window.pywebview.api.thumb(v.folder, keeper.id, 480).then((r) => {
+    if (!r.src) return; thumbs.set(keeper.name, r.src);
+    const ph = box.querySelector(".pair .ph"); if (ph) ph.innerHTML = `<img alt="" src="${r.src}">`;
+  }).catch(() => {});
 }
 
 // --- náhledy ---
@@ -678,7 +690,8 @@ async function pump() {
   while (loading < 4 && wanted.size) {
     const id = wanted.values().next().value; wanted.delete(id); loading++;
     const folder = S.rv.folder;
-    window.pywebview.api.thumb(folder, id, 480).then((r) => {
+    const ph = rvPhoto(id); if (!ph) { loading--; continue; }
+    window.pywebview.api.thumb(folder, ph.id, 480).then((r) => {
       if (S.rv?.folder !== folder) return;
       const tile = document.querySelector(`#rv-grid .tile[data-id="${CSS.escape(id)}"] .ph`);
       if (r.src) { thumbs.set(id, r.src); if (tile) tile.innerHTML = `<img alt="" src="${r.src}">`; }
@@ -687,24 +700,23 @@ async function pump() {
   }
 }
 
-const bigSrc = (p) => bigs.get(p.id) || thumbs.get(p.id);
+const bigSrc = (p) => bigs.get(p.name) || thumbs.get(p.name);
 let bigTimer;
 function loadBig(p) {
-  if (bigs.has(p.id)) return;
+  if (bigs.has(p.name)) return;
   clearTimeout(bigTimer);
   bigTimer = setTimeout(async () => {  // při držení šipky se velký náhled nepočítá pro každou fotku
     const r = await window.pywebview.api.thumb(S.rv.folder, p.id, 1600).catch(() => null);
     if (!r?.src) return;
-    bigs.set(p.id, r.src); if (bigs.size > 30) bigs.delete(bigs.keys().next().value);
-    if (S.rv?.focus === p.id) { const b = $("#rv-big"); if (b) b.innerHTML = `<img alt="${esc(p.name)}" src="${r.src}">`; if (S.rv.loupe) renderLoupe(); }
+    bigs.set(p.name, r.src); if (bigs.size > 30) bigs.delete(bigs.keys().next().value);
+    if (S.rv?.focus === p.name) { const b = $("#rv-big"); if (b) b.innerHTML = `<img alt="${esc(p.name)}" src="${r.src}">`; if (S.rv.loupe) renderLoupe(); }
   }, 120);
 }
 
 function renderLoupe() {
   const v = S.rv, p = v.focus && rvPhoto(v.focus);
   if (!v.loupe || !p) { $("#modal").innerHTML = ""; v.loupe = false; v.zoom = null; return; }
-  const why = p.group === "restored" ? `vráceno · ${GROUPS[p.was] || ""}` : GROUPS[p.group];
-  const z = v.zoom, full = z && fulls.get(p.id);
+  const z = v.zoom, full = z && fulls.get(p.name);
   // Při čekání na plné rozlišení zůstane vidět zvětšený náhled, ať je jasné, kam se přiblížilo.
   const fit = (style = "") => (bigSrc(p) ? `<img id="lf-img" data-act="rv-zoom" alt="${esc(p.name)}" src="${bigSrc(p)}" style="${style}">` : '<span class="spinner"></span>');
   const body = !z ? fit()
@@ -713,9 +725,9 @@ function renderLoupe() {
         ? `Plné rozlišení nejde načíst: ${esc(z.failed)}` : '<span class="spinner"></span>Načítám plné rozlišení…'}</span>`;
   $("#modal").innerHTML = `<div class="loupe" data-act="rv-loupe-close" style="--photo-bg:${BGS[v.bg][1]}" role="dialog" aria-modal="true" aria-label="Lupa: ${esc(p.name)}">
     <div class="loupe-stage">${body}</div>
-    <div class="loupe-bar"><span class="mono">${esc(p.name)}</span><span class="${isRejected(p) ? "st-bad" : ""}">${esc(why)}</span>
+    <div class="loupe-bar"><span class="mono">${esc(p.name)}</span><span class="${isRejected(p) ? "st-bad" : ""}">${esc(why(p))}</span>
       ${p.note ? `<span class="hint">${esc(p.note)}</span>` : ""}<span class="grow"></span>
-      <span class="hint">${z ? "1:1 · táhnutím posuneš · " : ""}klik nebo <kbd>Z</kbd> ${z ? "celá fotka" : "1:1"} · <kbd>←</kbd><kbd>→</kbd> další · <kbd>R</kbd> vrátit · <kbd>Mezerník</kbd> zavřít</span></div></div>`;
+      <span class="hint">${z ? "1:1 · táhnutím posuneš · " : ""}klik nebo <kbd>Z</kbd> ${z ? "celá fotka" : "1:1"} · <kbd>←</kbd><kbd>→</kbd> další · <kbd>R</kbd> vrátit · <kbd>X</kbd> vyřadit · <kbd>Mezerník</kbd> zavřít</span></div></div>`;
   if (!z) {  // u JPG je plné rozlišení levné: načte se dopředu, aby přiblížení mělo přesné měřítko
     loadBig(p); if (p.files.some((f) => /\.jpe?g$/i.test(f))) loadFull(p); return;
   }
@@ -740,7 +752,7 @@ function fitBox(img) {
 // Zvětšení celé fotky na 1:1. Šířku plného rozlišení známe až po načtení, do té doby odhad.
 function zoomScale(p, b, img) {
   // shortcut: odhad 6192 px na delší straně (Sony a6700, 24 Mpx); jiný foťák = malý skok po načtení plného rozlišení
-  const w = fulls.get(p.id)?.w || (img.naturalWidth >= img.naturalHeight ? 6192 : 6192 * img.naturalWidth / img.naturalHeight);
+  const w = fulls.get(p.name)?.w || (img.naturalWidth >= img.naturalHeight ? 6192 : 6192 * img.naturalWidth / img.naturalHeight);
   return w / devicePixelRatio / b.dw;
 }
 
@@ -771,7 +783,7 @@ function rvZoom(e) {
   loadFull(p);  // načítá se už během animace
   if (reducedMotion()) { v.zoom = zoom; renderLoupe(); return; }
   img.style.transformOrigin = origin;
-  animate(img, "none", `scale(${scale})`, () => { if (S.rv.focus === p.id && S.rv.loupe) { v.zoom = zoom; renderLoupe(); } });
+  animate(img, "none", `scale(${scale})`, () => { if (S.rv.focus === p.name && S.rv.loupe) { v.zoom = zoom; renderLoupe(); } });
 }
 
 // Oddálení: celá fotka se objeví zvětšená přesně jako 1:1 a smrskne se zpátky.
@@ -818,10 +830,10 @@ function panning(box) {
 const fulls = new Map();  // id → {src, w}, plné rozlišení, jen posledních pár (jsou velké)
 const fullLoading = new Set();
 async function loadFull(p) {
-  const id = p.id;
+  const id = p.name;
   if (fulls.has(id) || fullLoading.has(id)) return;
   fullLoading.add(id);
-  const r = await window.pywebview.api.full(S.rv.folder, id).catch((e) => ({ failed: String(e) }));
+  const r = await window.pywebview.api.full(S.rv.folder, p.id).catch((e) => ({ failed: String(e) }));
   let w = 0;
   if (r?.src) { const im = new Image(); im.src = r.src; await im.decode().catch(() => {}); w = im.naturalWidth; }  // dekódování předem = plynulé přepnutí
   fullLoading.delete(id);
@@ -844,11 +856,11 @@ function rvRefresh(keepScroll = true) {
 
 function rvMove(delta) {
   const list = rvList(); if (!list.length) return;
-  const i = list.findIndex((p) => p.id === S.rv.focus);
+  const i = list.findIndex((p) => p.name === S.rv.focus);
   const j = Math.max(0, Math.min(list.length - 1, i < 0 ? 0 : i + delta));
-  rvSelect(list[j].id);
+  rvSelect(list[j].name);
   document.querySelectorAll("#rv-grid .tile").forEach((t) => {
-    const on = t.dataset.id === list[j].id;
+    const on = t.dataset.id === list[j].name;
     t.setAttribute("aria-selected", on); t.tabIndex = on ? 0 : -1;
     if (on) { t.focus({ preventScroll: true }); t.scrollIntoView({ block: "nearest" }); }
   });
@@ -863,39 +875,37 @@ function rvColumns() {
   return c;
 }
 
-// Přesune fotky tam a zpátky (restore ↔ unrestore) a zapamatuje krok pro Ctrl+Z.
+// Přesune fotky mezi vyřazenými a výběrem (restore ↔ reject) a zapamatuje krok pro Ctrl+Z.
+// Stav se pak načte znovu z disku, ať skupiny i série sedí přesně (čtení složek je rychlé).
 async function rvApply(items, record = true) {
-  const v = S.rv, before = rvList(), done = [], oldIds = new Map();
+  const v = S.rv, before = rvList().map((p) => p.name), done = [];
   for (const p of items) {
-    const restoring = isRejected(p);
-    const r = await call(restoring ? "restore" : "unrestore", v.folder, p.id);
+    const r = await call(isRejected(p) ? "restore" : "reject", v.folder, p.id);
     if (!r) break;
-    const old = p.id;
-    if (restoring) { p.was = p.group; p.group = "restored"; } else { p.group = p.was; p.was = ""; }
-    p.id = r.id; oldIds.set(p, old);
-    if (thumbs.has(old)) thumbs.set(p.id, thumbs.get(old));
-    if (bigs.has(old)) bigs.set(p.id, bigs.get(old));
-    done.push(p);
+    done.push(p.name);
   }
   if (!done.length) return;
+  const r = await call("review", v.folder);
+  if (!r) return;
+  v.photos = r.photos;
   if (record) v.history.push(done);
-  const gone = done.filter((p) => !inGroup(p, v.group));
+  const left = new Set(rvList().map((p) => p.name)), gone = done.filter((x) => !left.has(x));
   if (gone.length) {  // výběr skočí na další fotku, která ve skupině zůstala
-    const left = new Set(rvList()), i = before.indexOf(done[done.length - 1]);
-    rvSelect((before.slice(i + 1).find((p) => left.has(p)) || before.slice(0, i).reverse().find((p) => left.has(p)))?.id);
-    gone.forEach((p) => document.querySelector(`#rv-grid .tile[data-id="${CSS.escape(oldIds.get(p))}"]`)?.classList.add("leaving"));
-  } else rvSelect(done[0].id);
-  setTimeout(rvRefresh, gone.length && !matchMedia("(prefers-reduced-motion: reduce)").matches ? 150 : 0);
+    const i = before.indexOf(done[done.length - 1]);
+    rvSelect(before.slice(i + 1).find((x) => left.has(x)) || before.slice(0, i).reverse().find((x) => left.has(x)));
+    gone.forEach((x) => document.querySelector(`#rv-grid .tile[data-id="${CSS.escape(x)}"]`)?.classList.add("leaving"));
+  } else rvSelect(done[0]);
+  setTimeout(rvRefresh, gone.length && !reducedMotion() ? 150 : 0);
   if (!record) return;
-  const what = done.length === 1 ? done[0].name : `${n(done.length)} ${plural(done.length, "fotka", "fotky", "fotek")}`;
-  const one = done.length === 1;
-  toast(done[0].group === "restored" ? `${what} ${one ? "je" : "jsou"} zpátky ve výběru` : `${what} ${one ? "je" : "jsou"} zase ve vyřazených`,
+  const first = rvPhoto(done[0]), one = done.length === 1;
+  const what = one ? done[0] : `${n(done.length)} ${plural(done.length, "fotka", "fotky", "fotek")}`;
+  toast(isRejected(first) ? `${what} ${one ? "je vyřazená" : "jsou vyřazené"}` : `${what} ${one ? "je" : "jsou"} zpátky ve výběru`,
         true, { label: "Zpět", act: "rv-undo" });
 }
 
 async function rvUndo() {
   const step = S.rv?.history.pop();
-  if (step) { await rvApply(step, false); toast("Vráceno zpět.", true); }
+  if (step) { await rvApply(step.map(rvPhoto).filter(Boolean), false); toast("Vráceno zpět.", true); }
 }
 
 function rvKey(e) {
@@ -912,6 +922,7 @@ function rvKey(e) {
   else if (k === "Escape" && v.zoom) rvUnzoomCenter();
   else if (k === "Escape" && v.loupe) { v.loupe = false; renderLoupe(); }
   else if ((k === "r" || k === "R") && !e.ctrlKey) { const items = [...v.sel].map(rvPhoto).filter((p) => p && isRejected(p)); if (items.length) rvApply(items); }
+  else if ((k === "x" || k === "X") && !e.ctrlKey) { const items = [...v.sel].map(rvPhoto).filter((p) => p && !isRejected(p)); if (items.length) rvApply(items); }
   else if ((k === "z" || k === "Z") && (e.ctrlKey || e.metaKey)) rvUndo();
   else return;
   e.preventDefault();
@@ -1012,13 +1023,15 @@ async function act(name, el, e = {}) {
     }
     case "cancel": el.disabled = true; el.textContent = "Ruším…"; call("cancel"); break;
     case "review": modal(""); openReview(el.dataset.path); break;
-    case "rv-group": S.rv.group = el.dataset.g; rvSelect(rvList()[0]?.id); rvRefresh(false); $("#rv-scroll").scrollTop = 0; break;
+    case "rv-group": S.rv.group = el.dataset.g; rvSelect(rvList()[0]?.name); rvRefresh(false); $("#rv-scroll").scrollTop = 0; break;
     case "rv-pick": rvSelect(el.dataset.id, e.shiftKey ? "range" : e.ctrlKey || e.metaKey ? "toggle" : "");
       document.querySelectorAll("#rv-grid .tile").forEach((t) => { const on = S.rv.sel.has(t.dataset.id);
         t.setAttribute("aria-selected", on); t.tabIndex = t.dataset.id === S.rv.focus ? 0 : -1; });
       rvInspector(); break;
     case "rv-restore": rvApply([...S.rv.sel].map(rvPhoto).filter((p) => p && isRejected(p))); break;
-    case "rv-unrestore": rvApply([...S.rv.sel].map(rvPhoto).filter((p) => p && p.group === "restored")); break;
+    case "rv-reject": rvApply([...S.rv.sel].map(rvPhoto).filter((p) => p && !isRejected(p))); break;
+    case "rv-jump": if (!rvList().some((p) => p.name === el.dataset.id)) S.rv.group = "serie";
+      rvSelect(el.dataset.id); rvRefresh(false); break;
     case "rv-loupe-close": if (e.target.closest(".loupe-zoom, .loupe-bar")) break; S.rv.loupe = false; renderLoupe(); break;
     case "rv-zoom": rvZoom(e); break;
     case "rv-undo": $("#toast").hidden = true; rvUndo(); break;
