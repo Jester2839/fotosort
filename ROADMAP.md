@@ -12,7 +12,7 @@ Pořadí a výběr rozhoduje Jakub.
 | 2a | Výchozí názvy modelů (přejmenování) | S | ✓ hotovo |
 | 4 | `_ke_smazani` jako nevybrané fotky při tréninku | S–M | ✓ hotovo |
 | 6 | 5 ★ (a vlajky) z katalogu Lightroomu | M | ✓ hotovo |
-| 5 | Kontrola výsledku třídění v aplikaci (mřížka náhledů, vrácení fotky) | L | ✓ hotovo (správa barev monitoru zbývá) |
+| 5 | Kontrola výsledku třídění v aplikaci (mřížka náhledů, vrácení fotky, lupa 1:1) | L | ✓ hotovo |
 | 2b | Vlastní kritéria tréninku v GUI | M | až po 6 |
 | 7 | Přehlednější a hezčí vzhled celé aplikace (UX/UI revize) | M–L | zatím jen zapsáno |
 
