@@ -22,7 +22,8 @@ from .analyze import Analysis, analyze, hamming
 from .media import Shot, collect_photos
 
 REASONS = {"neostre": "neostré", "zavrene_oci": "zavřené oči", "serie": "ze série",
-           "expozice": "přepálené/podexponované JPG", "slabe": "nízké AI skóre", "chyba": "nejde načíst"}
+           "expozice": "přepálené/podexponované JPG", "slabe": "nízké AI skóre", "chyba": "nejde načíst",
+           "rucne": "vyřazeno při kontrole"}
 
 
 @dataclass
@@ -269,7 +270,8 @@ def undo(folder: Path) -> int:
             os.replace(src, dst)
             restored += 1
     log_path.unlink()
-    (folder / C.CULL_FOLDERS["delete"] / C.CULL_RESTORED).unlink(missing_ok=True)  # po undo už nic vrácené není
+    for name in (C.CULL_RESTORED, C.CULL_REJECTED):  # po undo už nic vrácené ani ručně vyřazené není
+        (folder / C.CULL_FOLDERS["delete"] / name).unlink(missing_ok=True)
     for top in (*C.CULL_FOLDERS.values(), *C.LEGACY_CULL_FOLDERS):
         base = folder / top
         for sub in sorted(base.glob("**/"), reverse=True) if base.exists() else []:
