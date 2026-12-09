@@ -222,6 +222,12 @@ class Api:
     def restore(self, folder: str, photo_id: str) -> dict:
         return self._review_move(review.restore, folder, photo_id)
 
+    def set_reviewed(self, folder: str, reviewed: bool) -> dict:
+        try:
+            return {"ok": review.set_reviewed(Path(folder), bool(reviewed))}
+        except OSError as exc:
+            return {"error": f"Stav se nepodařilo uložit: {exc}"}
+
     def reject(self, folder: str, photo_id: str) -> dict:
         return self._review_move(review.reject, folder, photo_id)
 
@@ -377,7 +383,7 @@ def _short_summary(folder: Path) -> dict | None:
         s = json.loads(_summary_path(folder).read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return None
-    return {k: s.get(k, 0) for k in ("total", "good", "unsure", "delete", "untouched")}
+    return {k: s.get(k, 0) for k in ("total", "good", "unsure", "delete", "untouched", "reviewed")}
 
 
 def _range(ev: Event) -> str:

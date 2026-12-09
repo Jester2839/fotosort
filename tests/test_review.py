@@ -24,6 +24,8 @@ def test_restore_unrestore_and_undo(event, tmp_path, monkeypatch):  # noqa: F811
     new_id = review.restore(event, p["DSC00100"]["id"])
     assert new_id == "_vyber/DSC00100.ARW"
     assert (event / "_vyber" / "DSC00100.JPG").exists()
+    from fotosort import xmp
+    assert xmp.is_ours(event / "_vyber" / "DSC00100.xmp")  # vrácená dostane ★ (sidecar k RAW)
     r = by_name(event)["DSC00100"]
     assert r["group"] == "restored" and r["was"] == "neostre"
 
@@ -65,3 +67,10 @@ def test_thumb_keeps_icc_and_full_returns_original(tmp_path, monkeypatch):
     img = Image.open(io.BytesIO(base64.b64decode(small.split(",", 1)[1])))
     assert img.info.get("icc_profile") == icc and max(img.size) == 200
     assert base64.b64decode(review.full(tmp_path, "DSC1.JPG").split(",", 1)[1]) == (tmp_path / "DSC1.JPG").read_bytes()
+
+
+def test_reviewed_flag(event):  # noqa: F811
+    assert main(["cull", str(event), "-y", "--bez-ai"]) == 0
+    assert review.set_reviewed(event, True) is False  # CLI souhrn neukládá
+    (event / "_ke_smazani" / "_fotosort_vysledek.json").write_text("{}", encoding="utf-8")
+    assert review.set_reviewed(event, True) and review.photos(event)["reviewed"]

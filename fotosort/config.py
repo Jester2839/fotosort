@@ -28,6 +28,7 @@ LEGACY_CULL_FOLDERS = ("_vyber", "_nejiste")
 XMP_RATING = {"good": 3, "unsure": 1}
 KEYWORD_ROOT = "Fotosort"
 BUCKET_KEYWORD = {"good": "Výběr", "unsure": "Nejisté"}
+RESTORED_KEYWORD = "Vráceno"  # fotka, kterou AI vyřadila a uživatel ji při kontrole vrátil (dostane ★)
 CATEGORY_KEYWORD = {"detail": "Detail", "landscape_hory": "Krajina", "lidi": "Lidi",
                     "street_architektura": "Město", "zvirata": "Zvířata", "ostatni": "Ostatní"}
 
