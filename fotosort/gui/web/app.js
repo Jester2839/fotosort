@@ -704,40 +704,93 @@ function renderLoupe() {
   const v = S.rv, p = v.focus && rvPhoto(v.focus);
   if (!v.loupe || !p) { $("#modal").innerHTML = ""; v.loupe = false; v.zoom = null; return; }
   const why = p.group === "restored" ? `vráceno · ${GROUPS[p.was] || ""}` : GROUPS[p.group];
-  const z = v.zoom, src = z && fulls.get(p.id);
-  const body = !z ? (bigSrc(p) ? `<img id="lf-img" data-act="rv-zoom" alt="${esc(p.name)}" src="${bigSrc(p)}">` : '<span class="spinner"></span>')
-    : src ? `<div class="loupe-zoom" id="lz"><img id="lz-img" alt="${esc(p.name)} v plném rozlišení" src="${src}"></div>`
-    : `<div class="loupe-wait">${z.failed ? `Plné rozlišení nejde načíst: ${esc(z.failed)}` : '<span class="spinner"></span>Načítám plné rozlišení…'}</div>`;
+  const z = v.zoom, full = z && fulls.get(p.id);
+  // Při čekání na plné rozlišení zůstane vidět zvětšený náhled, ať je jasné, kam se přiblížilo.
+  const fit = (style = "") => (bigSrc(p) ? `<img id="lf-img" data-act="rv-zoom" alt="${esc(p.name)}" src="${bigSrc(p)}" style="${style}">` : '<span class="spinner"></span>');
+  const body = !z ? fit()
+    : full ? `<div class="loupe-zoom" id="lz"><img id="lz-img" alt="${esc(p.name)} v plném rozlišení" src="${full.src}"></div>`
+    : `${fit(z.origin ? `transform-origin:${z.origin};transform:scale(${z.scale})` : "")}<span class="loupe-chip" role="status">${z.failed
+        ? `Plné rozlišení nejde načíst: ${esc(z.failed)}` : '<span class="spinner"></span>Načítám plné rozlišení…'}</span>`;
   $("#modal").innerHTML = `<div class="loupe" data-act="rv-loupe-close" style="--photo-bg:${BGS[v.bg][1]}" role="dialog" aria-modal="true" aria-label="Lupa: ${esc(p.name)}">
-    ${body}
+    <div class="loupe-stage">${body}</div>
     <div class="loupe-bar"><span class="mono">${esc(p.name)}</span><span class="${isRejected(p) ? "st-bad" : ""}">${esc(why)}</span>
       ${p.note ? `<span class="hint">${esc(p.note)}</span>` : ""}<span class="grow"></span>
       <span class="hint">${z ? "1:1 · táhnutím posuneš · " : ""}klik nebo <kbd>Z</kbd> ${z ? "celá fotka" : "1:1"} · <kbd>←</kbd><kbd>→</kbd> další · <kbd>R</kbd> vrátit · <kbd>Mezerník</kbd> zavřít</span></div></div>`;
-  if (!z) { loadBig(p); return; }
-  if (!src) { loadFull(p); return; }
+  if (!z) {  // u JPG je plné rozlišení levné: načte se dopředu, aby přiblížení mělo přesné měřítko
+    loadBig(p); if (p.files.some((f) => /\.jpe?g$/i.test(f))) loadFull(p); return;
+  }
+  if (!full) { loadFull(p); return; }
   const img = $("#lz-img"), box = $("#lz");
-  const place = () => {  // 1:1 = jeden pixel fotky na jeden pixel monitoru, i při škálování Windows
-    img.style.width = `${img.naturalWidth / devicePixelRatio}px`;
-    box.scrollLeft = z.fx * img.offsetWidth - z.cx; box.scrollTop = z.fy * img.offsetHeight - z.cy;
-  };
-  img.complete ? place() : img.addEventListener("load", place, { once: true });
+  // 1:1 = jeden pixel fotky na jeden pixel monitoru, i při škálování Windows
+  img.style.width = `${full.w / devicePixelRatio}px`;
+  const r = box.getBoundingClientRect();
+  box.scrollLeft = z.fx * img.offsetWidth - (z.cx - r.left); box.scrollTop = z.fy * img.offsetHeight - (z.cy - r.top);
   panning(box);
+}
+
+const reducedMotion = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+// Kde je v okně fotka zobrazená celá (object-fit: contain s odsazením 24 px).
+function fitBox(img) {
+  const r = img.getBoundingClientRect(), pad = 24, cw = r.width - 2 * pad, ch = r.height - 2 * pad;
+  const sc = Math.min(cw / img.naturalWidth, ch / img.naturalHeight), dw = img.naturalWidth * sc, dh = img.naturalHeight * sc;
+  return { r, left: r.left + pad + (cw - dw) / 2, top: r.top + pad + (ch - dh) / 2, dw, dh };
+}
+
+// Zvětšení celé fotky na 1:1. Šířku plného rozlišení známe až po načtení, do té doby odhad.
+function zoomScale(p, b, img) {
+  // shortcut: odhad 6192 px na delší straně (Sony a6700, 24 Mpx); jiný foťák = malý skok po načtení plného rozlišení
+  const w = fulls.get(p.id)?.w || (img.naturalWidth >= img.naturalHeight ? 6192 : 6192 * img.naturalWidth / img.naturalHeight);
+  return w / devicePixelRatio / b.dw;
+}
+
+// Bod fotky (fx, fy) má při zvětšení `scale` skončit pod kurzorem (cx, cy): z toho vyjde transform-origin.
+function zoomOrigin(b, fx, fy, cx, cy, scale) {
+  const px = b.left + fx * b.dw, py = b.top + fy * b.dh;
+  const ox = (cx - scale * px) / (1 - scale), oy = (cy - scale * py) / (1 - scale);
+  return `${ox - b.r.left}px ${oy - b.r.top}px`;
+}
+
+function animate(img, from, to, done) {
+  img.style.transition = "none"; img.style.transform = from; img.getBoundingClientRect();  // start bez animace
+  img.style.transition = "transform 200ms var(--ease-out)"; img.style.transform = to;
+  let fired = false;
+  const finish = () => { if (!fired) { fired = true; done?.(); } };
+  img.addEventListener("transitionend", finish, { once: true }); setTimeout(finish, 260);
 }
 
 // Klik na celou fotku přiblíží na 1:1 v tom místě (klik na přiblíženou vrací celou, viz panning).
 function rvZoom(e) {
-  const v = S.rv;
-  const img = $("#lf-img");
-  let fx = 0.5, fy = 0.5, cx = innerWidth / 2, cy = (innerHeight - 44) / 2;
-  if (img && e.clientX != null) {
-    const r = img.getBoundingClientRect(), pad = 24, cw = r.width - 2 * pad, ch = r.height - 2 * pad;
-    const sc = Math.min(cw / img.naturalWidth, ch / img.naturalHeight), dw = img.naturalWidth * sc, dh = img.naturalHeight * sc;
-    const left = r.left + pad + (cw - dw) / 2, top = r.top + pad + (ch - dh) / 2;
-    fx = Math.min(1, Math.max(0, (e.clientX - left) / dw)); fy = Math.min(1, Math.max(0, (e.clientY - top) / dh));
-    cx = e.clientX; cy = e.clientY;
-  }
-  v.zoom = { fx, fy, cx, cy, dragged: false };
-  renderLoupe();
+  const v = S.rv, p = rvPhoto(v.focus), img = $("#lf-img");
+  if (!p || !img || v.zoom) return;
+  const b = fitBox(img);
+  const cx = e.clientX ?? b.left + b.dw / 2, cy = e.clientY ?? b.top + b.dh / 2;
+  const fx = Math.min(1, Math.max(0, (cx - b.left) / b.dw)), fy = Math.min(1, Math.max(0, (cy - b.top) / b.dh));
+  const scale = zoomScale(p, b, img), origin = zoomOrigin(b, fx, fy, cx, cy, scale);
+  const zoom = { fx, fy, cx, cy, scale, origin, dragged: false };
+  loadFull(p);  // načítá se už během animace
+  if (reducedMotion()) { v.zoom = zoom; renderLoupe(); return; }
+  img.style.transformOrigin = origin;
+  animate(img, "none", `scale(${scale})`, () => { if (S.rv.focus === p.id && S.rv.loupe) { v.zoom = zoom; renderLoupe(); } });
+}
+
+// Oddálení: celá fotka se objeví zvětšená přesně jako 1:1 a smrskne se zpátky.
+function rvUnzoom(cx, cy) {
+  const v = S.rv, z = v.zoom, img = $("#lz-img"), box = $("#lz"), p = rvPhoto(v.focus);
+  if (!z) return;
+  let fx = z.fx, fy = z.fy;
+  if (img && box) { const r = img.getBoundingClientRect(); fx = (cx - r.left) / r.width; fy = (cy - r.top) / r.height; }
+  v.zoom = null; renderLoupe();
+  const fit = $("#lf-img");
+  if (!fit || reducedMotion() || !fit.naturalWidth) return;
+  const b = fitBox(fit), scale = zoomScale(p, b, fit);
+  fit.style.transformOrigin = zoomOrigin(b, fx, fy, cx, cy, scale);
+  animate(fit, `scale(${scale})`, "none", () => { fit.style.transition = ""; });
+}
+
+function rvUnzoomCenter() {
+  const r = ($("#lz") || $("#lf-img"))?.getBoundingClientRect();
+  rvUnzoom(r ? r.left + r.width / 2 : innerWidth / 2, r ? r.top + r.height / 2 : innerHeight / 2);
 }
 
 function panning(box) {
@@ -749,23 +802,32 @@ function panning(box) {
     if (Math.abs(dx) + Math.abs(dy) > 4 && S.rv.zoom) S.rv.zoom.dragged = true;
     box.scrollLeft = start.l - dx; box.scrollTop = start.t - dy;
   });
-  const end = () => {
+  const end = (e) => {
     if (!start) return; start = null; box.classList.remove("grab");
     const img = $("#lz-img"), z = S.rv.zoom;
-    if (z && !z.dragged) { S.rv.zoom = null; renderLoupe(); return; }  // klik bez táhnutí = zpět na celou fotku
-    if (z) z.dragged = false;  // pamatuje si místo, další fotka v sérii se ukáže na stejném detailu
-    if (img && z) { z.cx = box.clientWidth / 2; z.cy = box.clientHeight / 2;
-      z.fx = (box.scrollLeft + z.cx) / img.offsetWidth; z.fy = (box.scrollTop + z.cy) / img.offsetHeight; }
+    if (z && !z.dragged) { rvUnzoom(e.clientX, e.clientY); return; }  // klik bez táhnutí = zpět na celou fotku
+    if (!img || !z) return;
+    z.dragged = false;  // pamatuje si místo: další fotka v sérii se ukáže na stejném detailu
+    const r = box.getBoundingClientRect(), ir = img.getBoundingClientRect();
+    z.cx = r.left + r.width / 2; z.cy = r.top + r.height / 2;
+    z.fx = (z.cx - ir.left) / ir.width; z.fy = (z.cy - ir.top) / ir.height;
   };
   box.addEventListener("pointerup", end); box.addEventListener("pointercancel", end);
 }
 
-const fulls = new Map();  // id → plné rozlišení, jen posledních pár (jsou velké)
+const fulls = new Map();  // id → {src, w}, plné rozlišení, jen posledních pár (jsou velké)
+const fullLoading = new Set();
 async function loadFull(p) {
-  const id = p.id, r = await window.pywebview.api.full(S.rv.folder, id).catch((e) => ({ failed: String(e) }));
+  const id = p.id;
+  if (fulls.has(id) || fullLoading.has(id)) return;
+  fullLoading.add(id);
+  const r = await window.pywebview.api.full(S.rv.folder, id).catch((e) => ({ failed: String(e) }));
+  let w = 0;
+  if (r?.src) { const im = new Image(); im.src = r.src; await im.decode().catch(() => {}); w = im.naturalWidth; }  // dekódování předem = plynulé přepnutí
+  fullLoading.delete(id);
   const z = S.rv?.zoom;
-  if (!r?.src) { if (z && S.rv.focus === id) { z.failed = r?.failed || "neznámá chyba"; renderLoupe(); } return; }
-  fulls.set(id, r.src); if (fulls.size > 4) fulls.delete(fulls.keys().next().value);
+  if (!w) { if (z && S.rv.focus === id) { z.failed = r?.failed || "neznámá chyba"; renderLoupe(); } return; }
+  fulls.set(id, { src: r.src, w }); if (fulls.size > 4) fulls.delete(fulls.keys().next().value);
   if (S.rv.loupe && z && S.rv.focus === id) renderLoupe();
 }
 
@@ -846,8 +908,8 @@ function rvKey(e) {
   else if (k === "ArrowDown" && !v.loupe) rvMove(rvColumns());
   else if (k === "ArrowUp" && !v.loupe) rvMove(-rvColumns());
   else if (k === " ") { v.loupe = !v.loupe && !!v.focus; renderLoupe(); }
-  else if ((k === "z" || k === "Z") && !e.ctrlKey && !e.metaKey && v.loupe) { if (v.zoom) { v.zoom = null; renderLoupe(); } else rvZoom({}); }
-  else if (k === "Escape" && v.zoom) { v.zoom = null; renderLoupe(); }
+  else if ((k === "z" || k === "Z") && !e.ctrlKey && !e.metaKey && v.loupe) { if (v.zoom) rvUnzoomCenter(); else rvZoom({}); }
+  else if (k === "Escape" && v.zoom) rvUnzoomCenter();
   else if (k === "Escape" && v.loupe) { v.loupe = false; renderLoupe(); }
   else if ((k === "r" || k === "R") && !e.ctrlKey) { const items = [...v.sel].map(rvPhoto).filter((p) => p && isRejected(p)); if (items.length) rvApply(items); }
   else if ((k === "z" || k === "Z") && (e.ctrlKey || e.metaKey)) rvUndo();
