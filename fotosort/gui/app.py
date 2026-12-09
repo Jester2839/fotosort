@@ -210,6 +210,12 @@ class Api:
             return {"error": f"Složka neexistuje: {folder}"}
         return review.photos(path)
 
+    def covers(self, folder: str) -> list[str]:
+        try:
+            return review.covers(Path(folder))
+        except OSError:  # akce mezitím zmizela nebo je disk odpojený: karta zůstane bez fotek
+            return []
+
     def thumb(self, folder: str, photo_id: str, edge: int = 400) -> dict:
         try:
             return {"src": review.thumb(Path(folder), photo_id, int(edge))}
