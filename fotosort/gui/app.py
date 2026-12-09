@@ -63,8 +63,10 @@ class Api:
     def cards(self) -> list[dict]:
         return [{"path": str(c), "label": _volume_label(c)} for c in cards.find_cards()]
 
-    def _recent(self, limit: int = 60) -> list[dict]:
-        """Naposledy změněné akce (podle složky akce a jejích přímých podsložek, ne podle názvu)."""
+    def _recent(self, limit: int | None = None) -> list[dict]:
+        """Akce od naposledy změněné (podle složky akce a jejích přímých podsložek, ne podle názvu).
+
+        Všechny: kolik jich ukázat, si volí Knihovna (posledních 5/15/30/vše)."""
         if not self._root.is_dir():
             return []
         found = []
