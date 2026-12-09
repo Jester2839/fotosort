@@ -1,0 +1,189 @@
+"""Kontrola výsledku třídění: seznam fotek po skupinách, náhledy a vrácení fotky do výběru.
+
+Vrácení je obyčejný přesun zapsaný do _fotosort_log.csv, takže „Vrátit třídění“ (cull.undo)
+dál vrátí celou akci do stavu před tříděním. Vrácené fotky se navíc pamatují v _vraceno.csv
+(chyby AI, hodí se pro trénink).
+"""
+
+from __future__ import annotations
+
+import base64
+import csv
+import hashlib
+import io
+import json
+import os
+from datetime import datetime
+from pathlib import Path
+
+from . import config as C
+from .analyze import load_preview
+from .cull import REASONS
+from .models import MODEL_DIR
+
+THUMB_DIR = MODEL_DIR.parent / "thumbs"
+GROUP_ORDER = ["serie", "neostre", "zavrene_oci", "slabe", "expozice", "chyba"]
+
+
+def _trash(folder: Path) -> Path:
+    return folder / C.CULL_FOLDERS["delete"]
+
+
+def _shots(directory: Path) -> dict[str, list[Path]]:
+    """Fotky ve složce (bez podsložek) podle názvu bez přípony; RAW první."""
+    groups: dict[str, list[Path]] = {}
+    if not directory.is_dir():
+        return groups
+    for p in directory.iterdir():
+        if p.is_file() and p.suffix.lower() in C.PHOTO_EXTS and not p.name.startswith("."):
+            groups.setdefault(p.stem.upper(), []).append(p)
+    for files in groups.values():
+        files.sort(key=lambda p: p.suffix.lower() not in C.RAW_EXTS)
+    return groups
+
+
+def _log_rows(folder: Path) -> list[dict]:
+    try:
+        with (_trash(folder) / C.CULL_LOG).open(encoding="utf-8") as fh:
+            return list(csv.DictReader(fh))
+    except OSError:
+        return []
+
+
+def _restored(folder: Path) -> dict[str, dict]:
+    try:
+        with (_trash(folder) / C.CULL_RESTORED).open(encoding="utf-8") as fh:
+            return {r["stem"].upper(): r for r in csv.DictReader(fh)}
+    except OSError:
+        return {}
+
+
+def _write_restored(folder: Path, rows: dict[str, dict]) -> None:
+    path = _trash(folder) / C.CULL_RESTORED
+    with path.open("w", newline="", encoding="utf-8") as fh:
+        w = csv.DictWriter(fh, ["stem", "duvod", "poznamka", "kdy"])
+        w.writeheader()
+        w.writerows(rows.values())
+
+
+def photos(folder: Path) -> dict:
+    """Všechny fotky akce s tím, kam je třídění dalo a proč.
+
+    group: důvod vyřazení (serie, neostre…), "restored" (vrácené), "good" / "unsure" (★★★ / ★ ve výběru),
+    "kept" (ve výběru bez AI hodnocení).
+    """
+    notes, buckets = {}, {}
+    for row in _log_rows(folder):
+        if row["do"] == "xmp":
+            stem = Path(row["z"]).stem.upper()
+            buckets[stem], notes[stem] = row["duvod"], row["poznamka"]
+        elif row["duvod"] in REASONS:
+            notes[Path(row["do"]).stem.upper()] = row["poznamka"]
+    restored = _restored(folder)
+
+    items = []
+    for reason in GROUP_ORDER:
+        for stem, files in _shots(_trash(folder) / reason).items():
+            items.append(_item(folder, files, reason, notes.get(stem, "")))
+    kept = _shots(folder) | _shots(folder / C.PHOTO_SUBFOLDER)
+    for stem, files in kept.items():
+        r = restored.get(stem)
+        if r:
+            items.append(_item(folder, files, "restored", r["poznamka"], was=r["duvod"]))
+        else:
+            items.append(_item(folder, files, buckets.get(stem, "kept"), notes.get(stem, "")))
+    # shortcut: řazení podle názvu (DSC čísla jdou po sobě), ne podle EXIF času – u 2000 fotek je to okamžité
+    items.sort(key=lambda x: x["name"])
+    return {"folder": str(folder), "name": folder.name, "photos": items, "culled": (_trash(folder) / C.CULL_LOG).exists()}
+
+
+def _item(folder: Path, files: list[Path], group: str, note: str, was: str = "") -> dict:
+    return {"id": files[0].relative_to(folder).as_posix(), "name": files[0].stem, "group": group, "note": note,
+            "was": was, "files": [f.name for f in files]}
+
+
+def thumb(folder: Path, photo_id: str, edge: int = 400) -> str:
+    """Náhled jako data URL. Cache na disku podle názvu, velikosti a času změny souboru."""
+    path = folder / photo_id
+    stat = path.stat()
+    # bez složky v klíči: vrácená (přesunutá) fotka má stejný náhled a nemusí se počítat znovu
+    key = hashlib.sha1(f"{path.name}|{stat.st_size}|{stat.st_mtime_ns}|{edge}".encode()).hexdigest()
+    cached = THUMB_DIR / key[:2] / f"{key}.jpg"
+    try:
+        data = cached.read_bytes()
+    except OSError:
+        files = [p for p in path.parent.iterdir()
+                 if p.stem.upper() == path.stem.upper() and p.suffix.lower() in C.PHOTO_EXTS]
+        img = load_preview(files, edge)
+        buf = io.BytesIO()
+        img.save(buf, "JPEG", quality=85)
+        data = buf.getvalue()
+        cached.parent.mkdir(parents=True, exist_ok=True)
+        tmp = cached.with_suffix(f".{os.getpid()}.part")  # víc vláken najednou nesmí zapsat půlku souboru
+        tmp.write_bytes(data)
+        os.replace(tmp, cached)
+    return "data:image/jpeg;base64," + base64.b64encode(data).decode()
+
+
+def _move(folder: Path, photo_id: str, target: Path, reason: str, note: str) -> str:
+    """Přesune snímek (RAW+JPG+xmp) do target a zapíše to do logu. Vrátí nové id."""
+    src = folder / photo_id
+    stem = src.stem.upper()
+    files = [p for p in src.parent.iterdir() if p.is_file() and p.stem.upper() == stem
+             and (p.suffix.lower() in C.PHOTO_EXTS or p.suffix.lower() == ".xmp")]
+    if not files:
+        raise FileNotFoundError(f"Fotka {src.name} už na místě není.")
+    clash = [f.name for f in files if (target / f.name).exists()]
+    if clash:
+        raise FileExistsError(f"V cíli už je soubor {clash[0]}, nic jsem nepřesunul.")
+    target.mkdir(parents=True, exist_ok=True)
+    with (_trash(folder) / C.CULL_LOG).open("a", newline="", encoding="utf-8") as fh:
+        writer = csv.writer(fh)
+        for f in files:
+            dst = target / f.name
+            os.replace(f, dst)
+            writer.writerow([f.relative_to(folder).as_posix(), dst.relative_to(folder).as_posix(), reason, note])
+    return (target / src.name).relative_to(folder).as_posix()
+
+
+def restore(folder: Path, photo_id: str) -> str:
+    """Vyřazenou fotku z _ke_smazani/<důvod> vrátí do _vyber."""
+    parts = Path(photo_id).parts
+    if len(parts) != 3 or parts[0] != C.CULL_FOLDERS["delete"] or parts[1] not in REASONS:
+        raise ValueError("Vrátit jde jen fotku z _ke_smazani.")
+    reason = parts[1]
+    note = next((r["poznamka"] for r in reversed(_log_rows(folder))
+                 if r["do"] == photo_id and r["duvod"] == reason), "")
+    new_id = _move(folder, photo_id, folder / C.PHOTO_SUBFOLDER, "vraceno", note)
+    rows = _restored(folder)
+    rows[Path(photo_id).stem.upper()] = {"stem": Path(photo_id).stem, "duvod": reason, "poznamka": note,
+                                         "kdy": datetime.now().isoformat(timespec="seconds")}
+    _write_restored(folder, rows)
+    _bump_summary(folder, reason, -1)
+    return new_id
+
+
+def unrestore(folder: Path, photo_id: str) -> str:
+    """Zpět: vrácenou fotku dá zase do _ke_smazani/<původní důvod>."""
+    rows = _restored(folder)
+    row = rows.pop(Path(photo_id).stem.upper(), None)
+    if not row:
+        raise ValueError("Tahle fotka nebyla vrácená.")
+    new_id = _move(folder, photo_id, _trash(folder) / row["duvod"], row["duvod"], row["poznamka"])
+    _write_restored(folder, rows)
+    _bump_summary(folder, row["duvod"], +1)
+    return new_id
+
+
+def _bump_summary(folder: Path, reason: str, delta: int) -> None:
+    """Souhrn v knihovně („Zkontroluj N vyřazených“) ať sedí s tím, co v _ke_smazani opravdu je."""
+    path = _trash(folder) / C.CULL_SUMMARY
+    try:
+        s = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return
+    label = REASONS[reason]
+    s["delete"] = max(0, s.get("delete", 0) + delta)
+    s.setdefault("reasons", {})[label] = max(0, s["reasons"].get(label, 0) + delta)
+    s["restored"] = max(0, s.get("restored", 0) - delta)
+    path.write_text(json.dumps(s, ensure_ascii=False), encoding="utf-8")

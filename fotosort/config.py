@@ -59,6 +59,7 @@ CLIP_LIMIT_JPG = 0.40
 # Log přesunů pro --undo; leží v _ke_smazani, ne mezi fotkami.
 CULL_LOG = "_fotosort_log.csv"
 CULL_SUMMARY = "_fotosort_vysledek.json"  # souhrn posledního třídění pro obrazovku výsledků
+CULL_RESTORED = "_vraceno.csv"  # fotky, které uživatel při kontrole vrátil do výběru (chyby AI)
 
 # --- Zavřené oči (MediaPipe) ---
 # Obličej se počítá, jen když je široký aspoň tolik z šířky snímku (lidi v pozadí se ignorují).
