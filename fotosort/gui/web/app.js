@@ -32,6 +32,7 @@ const ICON = {
 const S = {
   init: null, screen: "library", filter: "all", query: "",
   libView: localStorage.getItem("fotosort.libView") === "list" ? "list" : "grid",  // karty s mozaikou / seznam
+  libLimit: +localStorage.getItem("fotosort.libLimit") || 0,  // posledních N akcí, 0 = všechny
   scan: null, scanCard: "", scanError: "", cuts: new Set(), names: [], preview: null,
   opts: { sort: true, ai: true, categories: false, strictness: 2 },
   job: null, results: null, update: null, updating: false,
@@ -132,12 +133,17 @@ function renderLibrary() {
       <h1>Knihovna</h1>
       <span class="mono" style="color:var(--hint)">${esc(root)}</span><button class="btn link" data-act="root">Změnit</button>
       <span class="grow"></span>
+      <button class="btn" data-act="pick-cull" title="Akce, která v seznamu není: výsledky, vrácení nebo roztřídění">Otevřít složku…</button>
+    </div>
+    <div class="toolbar">
       <div class="tabs" role="tablist" aria-label="Zobrazit">${tabs}</div>
+      <span class="grow"></span>
+      <div class="tabs" role="group" aria-label="Počet akcí"><span class="lbl" aria-hidden="true">Posledních</span>${[5, 15, 30, 0].map((x) =>
+        `<button data-act="lib-limit" data-n="${x}" aria-pressed="${S.libLimit === x}" title="${x ? `Jen ${x} naposledy změněných akcí` : "Všechny akce"}">${x || "Vše"}</button>`).join("")}</div>
       <div class="seg" role="group" aria-label="Zobrazení">
         <button class="icon-btn" data-act="lib-view" data-view="grid" aria-pressed="${grid}" title="Karty s náhledy">${ICON.grid}</button>
         <button class="icon-btn" data-act="lib-view" data-view="list" aria-pressed="${!grid}" title="Seznam">${ICON.list}</button></div>
       <label class="search">${ICON.search}<input type="text" data-search aria-label="Hledat akci" placeholder="Hledat akci" value="${esc(S.query)}"></label>
-      <button class="btn" data-act="pick-cull" title="Akce, která v seznamu není: výsledky, vrácení nebo roztřídění">Otevřít složku…</button>
     </div>
     ${cardHtml}
     <div id="lib-rows"></div>
@@ -158,21 +164,24 @@ function renderRows() {
     return;
   }
   const q = S.query.trim().toLowerCase();
-  const rows = all.filter((r) => (S.filter === "all" || r.state === S.filter) && (!q || r.name.toLowerCase().includes(q) || r.title.toLowerCase().includes(q)));
+  const found = all.filter((r) => (S.filter === "all" || r.state === S.filter) && (!q || r.name.toLowerCase().includes(q) || r.title.toLowerCase().includes(q)));
+  const rows = S.libLimit && !q ? found.slice(0, S.libLimit) : found;  // hledání prohledá všechny
+  const more = found.length > rows.length ? `<div class="more"><span class="hint">Zobrazeno ${n(rows.length)} z ${n(found.length)} akcí</span>
+    <button class="btn" data-act="lib-limit" data-n="0">Zobrazit všechny</button></div>` : "";
   if (S.libView === "grid") {
     const cards = S.init.cards.map((c) => `<div class="ev"><div class="mosaic import">${ICON.card.replace('width="22" height="22"', 'width="28" height="28"')}
         <span>Karta ${esc(c.label)}</span><span class="hint">Karta zůstane beze změny.</span>
         <button class="btn primary" data-act="import" data-card="${esc(c.path)}">Importovat</button></div>
       <span class="hint">Vložená karta</span></div>`).join("");
     box.innerHTML = `<div class="ev-grid">${cards}${rows.map(cardTile).join("")}</div>
-      ${rows.length ? "" : '<p class="hint" style="padding:16px 4px">Žádná akce neodpovídá filtru.</p>'}`;
+      ${rows.length ? "" : '<p class="hint" style="padding:16px 4px">Žádná akce neodpovídá filtru.</p>'}${more}`;
     coverObserve();
     return;
   }
   box.innerHTML = `<div class="table" role="table" aria-label="Akce">
     <div class="tr head" role="row"><span role="columnheader">Akce</span><span role="columnheader">Focení</span>
       <span role="columnheader">Výsledek třídění</span><span role="columnheader">Stav</span><span role="columnheader" style="text-align:right">Další krok</span></div>
-    ${rows.map(rowHtml).join("") || '<p class="hint" style="padding:16px 4px">Žádná akce neodpovídá filtru.</p>'}</div>`;
+    ${rows.map(rowHtml).join("") || '<p class="hint" style="padding:16px 4px">Žádná akce neodpovídá filtru.</p>'}</div>${more}`;
 }
 
 function rowHtml(r) {
@@ -1113,6 +1122,8 @@ async function act(name, el, e = {}) {
     }
     case "job": go("progress"); break;
     case "filter": S.filter = el.dataset.f; renderLibrary(); break;
+    case "lib-limit": S.libLimit = +el.dataset.n; localStorage.setItem("fotosort.libLimit", S.libLimit); renderLibrary();
+      $(`.tabs [data-act="lib-limit"][data-n="${S.libLimit}"]`)?.focus(); break;
     case "lib-view": S.libView = el.dataset.view; localStorage.setItem("fotosort.libView", S.libView); renderLibrary();
       $(`[data-act="lib-view"][data-view="${S.libView}"]`)?.focus(); break;
     case "menu": openMenu(el); break;
