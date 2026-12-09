@@ -15,6 +15,7 @@ import json
 import os
 import re
 import threading
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 from pathlib import Path
 
@@ -25,6 +26,7 @@ from . import config as C
 from . import xmp
 from .analyze import load_preview
 from .cull import REASONS
+from .media import read_photo_time
 from .models import MODEL_DIR
 
 THUMB_DIR = MODEL_DIR.parent / "thumbs"
@@ -108,10 +110,40 @@ def photos(folder: Path) -> dict:
             keepers[m.group(1).upper()] = True
     for it in items:
         it["series_keeper"] = it["name"].upper() in keepers
-    # shortcut: řazení podle názvu (DSC čísla jdou po sobě), ne podle EXIF času – u 2000 fotek je to okamžité
-    items.sort(key=lambda x: x["name"])
+    times = _times(folder, items)
+    items.sort(key=lambda x: (times.get(x["name"], ""), x["name"]))
     return {"folder": str(folder), "name": folder.name, "photos": items, "culled": (_trash(folder) / C.CULL_LOG).exists(),
             "reviewed": _reviewed(folder), "summary": (_trash(folder) / C.CULL_SUMMARY).exists()}
+
+
+def _times(folder: Path, items: list[dict]) -> dict[str, str]:
+    """Čas pořízení z EXIFu, kešovaný v _ke_smazani/_casy.json (čtení EXIFu u 2000 RAW trvá pár sekund)."""
+    path = _trash(folder) / C.CULL_TIMES
+    try:
+        times = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        times = {}
+    missing = [it for it in items if it["name"] not in times]
+    for it in missing:
+        taken = next(filter(None, map(read_photo_time, _files(folder / it["id"]))), None)  # RAW, pak JPG
+        times[it["name"]] = taken.isoformat() if taken else ""
+    if missing and path.parent.is_dir():
+        path.write_text(json.dumps(times), encoding="utf-8")
+    return times
+
+
+def prewarm(folder: Path, edge: int = 480) -> None:
+    """Po třídění na pozadí: časy a náhledy dopředu, ať je Kontrola akce hned rychlá."""
+    with ThreadPoolExecutor(2) as pool:  # 2 vlákna: okno a další úloha ať se nezadýchají
+        for _ in pool.map(lambda it: _safe_thumb(folder, it["id"], edge), photos(folder)["photos"]):
+            pass
+
+
+def _safe_thumb(folder: Path, photo_id: str, edge: int) -> None:
+    try:
+        thumb(folder, photo_id, edge)
+    except Exception:  # poškozená fotka: v mřížce ukáže chybu sama
+        pass
 
 
 def _item(folder: Path, files: list[Path], group: str, note: str, was: str = "") -> dict:

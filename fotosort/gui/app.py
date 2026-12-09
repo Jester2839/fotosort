@@ -183,6 +183,7 @@ class Api:
                        msg=f"{len(rep.foreign_xmp)} fotek už mělo vlastní XMP – nechal jsem je být.")
         _summary_path(folder).parent.mkdir(exist_ok=True)
         _summary_path(folder).write_text(json.dumps(summary, ensure_ascii=False), encoding="utf-8")
+        threading.Thread(target=review.prewarm, args=(folder,), daemon=True).start()  # náhledy pro Kontrolu akce
         return summary
 
     def folder_state(self, folder: str) -> dict:
