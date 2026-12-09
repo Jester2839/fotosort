@@ -270,7 +270,7 @@ def undo(folder: Path) -> int:
             os.replace(src, dst)
             restored += 1
     log_path.unlink()
-    for name in (C.CULL_RESTORED, C.CULL_REJECTED):  # po undo už nic vrácené ani ručně vyřazené není
+    for name in (C.CULL_RESTORED, C.CULL_REJECTED, C.CULL_TIMES):  # po undo už nic vrácené ani ručně vyřazené není
         (folder / C.CULL_FOLDERS["delete"] / name).unlink(missing_ok=True)
     for top in (*C.CULL_FOLDERS.values(), *C.LEGACY_CULL_FOLDERS):
         base = folder / top

@@ -61,6 +61,7 @@ CLIP_LIMIT_JPG = 0.40
 CULL_LOG = "_fotosort_log.csv"
 CULL_SUMMARY = "_fotosort_vysledek.json"  # souhrn posledního třídění pro obrazovku výsledků
 CULL_RESTORED = "_vraceno.csv"  # fotky, které uživatel při kontrole vrátil do výběru (chyby AI)
+CULL_TIMES = "_casy.json"  # cache časů pořízení pro řazení v Kontrole akce
 CULL_REJECTED = "_vyrazeno.csv"  # fotky z výběru, které uživatel při kontrole vyřadil (taky chyby AI)
 
 # --- Zavřené oči (MediaPipe) ---

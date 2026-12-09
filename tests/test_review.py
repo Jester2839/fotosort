@@ -74,3 +74,13 @@ def test_reviewed_flag(event):  # noqa: F811
     assert review.set_reviewed(event, True) is False  # CLI souhrn neukládá
     (event / "_ke_smazani" / "_fotosort_vysledek.json").write_text("{}", encoding="utf-8")
     assert review.set_reviewed(event, True) and review.photos(event)["reviewed"]
+
+
+def test_sorted_by_exif_time_and_prewarm(event, tmp_path, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(review, "THUMB_DIR", tmp_path / "thumbs")
+    assert main(["cull", str(event), "-y", "--bez-ai"]) == 0
+    names = [p["name"] for p in review.photos(event)["photos"]]
+    assert names.index("DSC00007") < names.index("DSC00100") < names.index("DSC00200")  # 10:07, 10:30, 10:40
+    assert (event / "_ke_smazani" / "_casy.json").exists()
+    review.prewarm(event)
+    assert len(list((tmp_path / "thumbs").rglob("*.jpg"))) == len(names)
