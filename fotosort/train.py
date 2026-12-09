@@ -10,12 +10,15 @@ Export fotky, kterou AI vyřadila, se počítá jako vybraná – to jsou nejcen
 Akce, kde nevybrané fotky nezůstaly (smazané kvůli místu), se přeskočí: bez protipříkladů
 by se model naučil jen „tahle akce je dobrá“.
 
+Co je vybraná fotka, jde při tréninku v GUI změnit (DEFAULT_CRITERIA, uloží se do .json verze).
+
 Model je logistická regrese nad CLIP embeddingem, který appka počítá tak jako tak.
 Ukládá se jen tehdy, když na akcích, které při tréninku neviděl, řadí znatelně líp než LAION.
 """
 
 from __future__ import annotations
 
+import csv
 import json
 import math
 import os
@@ -34,6 +37,40 @@ LAMBDAS = (1e-4, 1e-3, 1e-2)  # síla regularizace; vybere se křížovou valida
 MIN_EVENTS, MIN_POSITIVES = 3, 20
 MIN_GAIN = 0.02  # o kolik musí AUC porazit LAION; menší rozdíl je šum
 
+# Co je vybraná fotka (GUI „Nový trénink“). Výchozí hodnoty = chování před vlastními kritérii.
+# min_rating 0 = hvězdičky nerozhodují; 3 ★ a 1 ★ píše sám Fotosort, proto jde vybrat jen 4 nebo 5.
+DEFAULT_CRITERIA = {"exports": True, "narrow": True, "min_rating": 5, "flag": True,
+                    "restored": False, "rejected": True, "years": None}
+_POSITIVE = ("exports", "narrow", "min_rating", "flag", "restored")
+
+
+def criteria(raw: dict | None) -> dict:
+    """Kritéria z GUI doplněná výchozími a zkontrolovaná. ValueError, když nic neurčuje vybranou fotku."""
+    c = {**DEFAULT_CRITERIA, **{k: v for k, v in (raw or {}).items() if k in DEFAULT_CRITERIA}}
+    for k in ("exports", "narrow", "flag", "restored", "rejected"):
+        c[k] = bool(c[k])
+    if c["min_rating"] not in (0, 4, 5):
+        raise ValueError("Hodnocení jde nastavit jen na 4 nebo 5 ★.")
+    if c["years"] is not None:
+        a, b = sorted(int(y) for y in c["years"])
+        c["years"] = [a, b]
+    if not any(c[k] for k in _POSITIVE):
+        raise ValueError("Vyber aspoň jedno kritérium pro vybranou fotku.")
+    return c
+
+
+def describe(c: dict) -> str:
+    """Krátký popis kritérií do seznamu modelů."""
+    stars = f"{c.get('min_rating')} ★"
+    parts = [label for k, label in (("exports", "export"), ("narrow", "úzké"), ("min_rating", stars),
+                                    ("flag", "vlajka"), ("restored", "vrácené")) if c.get(k)]
+    if not c.get("rejected", True):
+        parts.append("bez _ke_smazani")
+    if c.get("years"):
+        a, b = c["years"]
+        parts.append(str(a) if a == b else f"{a}–{b}")
+    return ", ".join(parts)
+
 
 @dataclass
 class EventLabels:
@@ -51,10 +88,20 @@ class EventLabels:
         return 0 < sum(self.labels) < len(self.labels)
 
 
-def event_folders(root: Path) -> list[Path]:
-    """_Foto/<rok>/<akce>"""
+def event_folders(root: Path, years: list[int] | None = None) -> list[Path]:
+    """_Foto/<rok>/<akce>; years = [od, do] včetně."""
     return sorted(e for y in root.iterdir() if y.is_dir() and y.name.isdigit()
+                  and (not years or years[0] <= int(y.name) <= years[1])
                   for e in y.iterdir() if e.is_dir() and not e.name.startswith("_"))
+
+
+def library_years(root: Path) -> list[int]:
+    """Roky v knihovně, které mají aspoň jednu akci (pro výběr období v GUI)."""
+    try:
+        return sorted(int(y.name) for y in root.iterdir() if y.is_dir() and y.name.isdigit()
+                      and any(e.is_dir() and not e.name.startswith("_") for e in y.iterdir()))
+    except OSError:
+        return []
 
 
 def _token(name: str) -> str | None:
@@ -62,13 +109,22 @@ def _token(name: str) -> str | None:
     return m.group() if m else None
 
 
-def _five_stars(shot: Shot) -> bool:
+def _xmp_rating(shot: Shot) -> int:
     try:
         with xmp.target(shot.files).open("rb") as fh:
             m = _RATING.search(fh.read(1 << 18))  # XMP je v JPG na začátku, sidecar je malý
     except OSError:
-        return False
-    return bool(m) and m.group(1) == b"5"
+        return 0
+    return int(m.group(1)) if m else 0
+
+
+def _restored_stems(folder: Path) -> set[str]:
+    """Fotky, které AI vyřadila a uživatel je při kontrole vrátil (_ke_smazani/_vraceno.csv)."""
+    try:
+        with (folder / C.CULL_FOLDERS["delete"] / C.CULL_RESTORED).open(encoding="utf-8") as fh:
+            return {r["stem"].upper() for r in csv.DictReader(fh)}
+    except (OSError, KeyError):
+        return set()
 
 
 def match_exports(originals: list[Shot], exports: list[Shot]) -> tuple[set[int], list[Shot]]:
@@ -95,8 +151,9 @@ def match_exports(originals: list[Shot], exports: list[Shot]) -> tuple[set[int],
     return hit, missed
 
 
-def label_event(folder: Path, catalog: dict[str, bool] | None = None) -> EventLabels:
-    """catalog: {lrcat.key(cesta): vybraná?} z katalogu Lightroomu; fotky mimo něj se řídí XMP."""
+def label_event(folder: Path, catalog: dict[str, tuple[int, bool]] | None = None,
+                crit: dict = DEFAULT_CRITERIA) -> EventLabels:
+    """catalog: {lrcat.key(cesta): (★, vlajka)} z katalogu Lightroomu; fotky mimo něj se řídí XMP."""
     shots = collect_photos(folder, recursive=False)
     if (folder / C.PHOTO_SUBFOLDER).is_dir():
         shots += collect_photos(folder / C.PHOTO_SUBFOLDER)  # vč. _vyber/uzke
@@ -107,18 +164,28 @@ def label_event(folder: Path, catalog: dict[str, bool] | None = None) -> EventLa
     exports = collect_photos(edited) if edited.is_dir() else []
     hit, missed = match_exports(shots, exports)
 
+    restored = _restored_stems(folder) if crit["restored"] else set()
+
     def picked(s: Shot) -> bool:
         parts = [p.lower() for p in s.files[0].parent.relative_to(folder).parts]
-        return id(s) in hit or C.NARROW_SUBFOLDER.lower() in parts or starred(s)
+        return ((crit["exports"] and id(s) in hit) or (crit["narrow"] and C.NARROW_SUBFOLDER.lower() in parts)
+                or s.stem.upper() in restored or starred(s))
 
     def starred(s: Shot) -> bool:
+        stars = crit["min_rating"]
         in_cat = [catalog[k] for k in map(lrcat.key, s.files) if k in catalog] if catalog else []
-        return any(in_cat) if in_cat else _five_stars(s)  # katalog je novější než neuložené XMP
+        if in_cat:  # katalog je novější než neuložené XMP
+            return any((stars and r >= stars) or (crit["flag"] and f) for r, f in in_cat)
+        return bool(stars) and _xmp_rating(s) >= stars
 
     def by_ai(s: Shot) -> bool:
         parts = [p.lower() for p in s.files[0].parent.relative_to(folder).parts]
         return parts[:2] == [C.CULL_FOLDERS["delete"].lower(), "slabe"]
 
+    if not crit["rejected"]:  # _ke_smazani jen kvůli spárování exportů, nevybrané z něj nepoužít
+        trash = {id(s) for s in rejected}
+        shots = [s for s in shots if id(s) not in trash or picked(s)]
+        rejected = [s for s in rejected if picked(s)]
     shots.sort(key=lambda s: s.taken)
     return EventLabels(folder, shots, [int(picked(s)) for s in shots], len(exports),
                        len(exports) - len(missed), [m.files[0].name for m in missed],
@@ -267,6 +334,8 @@ def list_models() -> list[dict]:
            for pt in d.glob("*.pt")]
     for m in out:
         m.setdefault("name", m["id"])
+        if isinstance(m.get("criteria"), dict):
+            m["criteria_text"] = describe(m["criteria"])
     return sorted(out, key=lambda m: (m.get("date") or "", m["id"]), reverse=True)
 
 
@@ -298,8 +367,8 @@ def default_name(when: datetime) -> str:
     return f"Model {len(list_models()) + 1} · {when.day}. {when.month}. {when.year} {when:%H:%M}"
 
 
-def run(root: Path, rep) -> dict:
-    """Natrénuje a ověří model. Vrací souhrn pro CLI/GUI.
+def run(root: Path, rep, crit: dict | None = None, name: str = "") -> dict:
+    """Natrénuje a ověří model. Vrací souhrn pro CLI/GUI. crit: viz DEFAULT_CRITERIA, name: název verze.
 
     Každý dokončený trénink uloží novou verzi ("saved"); zapne ji ("active") jen tehdy, když porazí LAION.
     """
@@ -307,8 +376,11 @@ def run(root: Path, rep) -> dict:
 
     from . import models, pipeline
 
-    catalog = lrcat.load(C.LIGHTROOM_CATALOG, rep)
-    events = [label_event(f, catalog) for f in event_folders(root)]
+    crit = criteria(crit)
+    rep.log(f"Vybraná fotka: {describe(crit)}.")
+    uses_catalog = crit["min_rating"] or crit["flag"]
+    catalog = lrcat.load(C.LIGHTROOM_CATALOG, rep) if uses_catalog else {}
+    events = [label_event(f, catalog, crit) for f in event_folders(root, crit["years"])]
     usable = [e for e in events if e.usable]
     exports = sum(e.exports for e in events)
     matched = sum(e.matched for e in events)
@@ -316,7 +388,7 @@ def run(root: Path, rep) -> dict:
             f"(ostatní nemají vybrané i nevybrané fotky zároveň).")
     rep.log(f"Exporty v {C.EDITED_SUBFOLDER}: {exports}, spárováno s originálem {matched}.")
     rejected = sum(e.rejected for e in usable)
-    if rejected:
+    if rejected and crit["rejected"]:
         rep.log(f"Z {C.CULL_FOLDERS['delete']} beru {rejected} fotek jako nevybrané "
                 f"(kromě těch, které máš v {C.EDITED_SUBFOLDER}).")
     missed = [(e.folder.name, n) for e in events for n in e.unmatched]
@@ -325,7 +397,9 @@ def run(root: Path, rep) -> dict:
                 + ", ".join(f"{ev}\\{n}" for ev, n in missed[:5]), "warn")
     result = {"events": len(events), "usable": len(usable), "exports": exports, "matched": matched,
               "missed_examples": [f"{ev}\\{n}" for ev, n in missed[:5]], "saved": False,
-              "rejected": rejected, "catalog": len(catalog), "catalog_picks": sum(catalog.values())}
+              "rejected": rejected, "catalog": len(catalog), "criteria": crit, "criteria_text": describe(crit),
+              "catalog_picks": sum(bool(crit["min_rating"] and r >= crit["min_rating"]) or (crit["flag"] and f)
+                                   for r, f in catalog.values())}
     n_pos = sum(sum(e.labels) for e in usable)
     if len(usable) < MIN_EVENTS or n_pos < MIN_POSITIVES:
         result["error"] = (f"Na trénink je potřeba aspoň {MIN_EVENTS} použitelné akce a {MIN_POSITIVES} "
@@ -393,7 +467,7 @@ def run(root: Path, rep) -> dict:
     when = datetime.now()
     better = my_auc >= laion_auc + MIN_GAIN and my_rec >= laion_rec
     mid = when.strftime("%Y%m%d_%H%M%S")
-    result.update(id=mid, name=default_name(when), better=better)
+    result.update(id=mid, name=name.strip() or default_name(when), better=better)
     head = fit(X, y, best)
     _dir().mkdir(parents=True, exist_ok=True)
     result["saved"] = True
