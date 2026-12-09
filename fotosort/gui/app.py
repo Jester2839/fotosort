@@ -79,7 +79,7 @@ class Api:
                 found.append((mtime, ev))
         found.sort(key=lambda t: t[0], reverse=True)
         return [{"name": ev.name, "path": str(ev), "culled": cull.is_culled(ev),
-                 "results": _summary_path(ev).exists(), "summary": _short_summary(ev), "modified": mtime * 1000}
+                 "results": _summary_path(ev).exists(), "summary": _short_summary(ev), "edited": _has_edits(ev), "modified": mtime * 1000}
                 for mtime, ev in found[:limit]]
 
     def choose_root(self) -> dict:
@@ -399,6 +399,15 @@ def _short_summary(folder: Path) -> dict | None:
     except (OSError, ValueError):
         return None
     return {k: s.get(k, 0) for k in ("total", "good", "unsure", "delete", "untouched", "reviewed")}
+
+
+def _has_edits(folder: Path) -> bool:
+    """V _upraveno je aspoň jeden export: akce je hotová, i když ji Fotosort netřídil (starší akce)."""
+    edited = folder / C.EDITED_SUBFOLDER
+    try:
+        return any(p.is_file() and p.suffix.lower() in C.PHOTO_EXTS for p in edited.rglob("*"))
+    except OSError:
+        return False
 
 
 def _range(ev: Event) -> str:

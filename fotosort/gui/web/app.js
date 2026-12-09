@@ -105,13 +105,14 @@ function topbar() {
 function eventInfo(r) {
   const m = /^(\d{4})-(\d{2})-(\d{2})_(.+)$/.exec(r.name);
   const s = r.summary;
-  const state = !r.culled ? "none" : s && s.delete && !s.reviewed ? "review" : "ok";
+  // akce s exporty v _upraveno je hotová, i kdyby ji Fotosort nikdy netřídil
+  const state = r.edited ? "ok" : !r.culled ? "none" : s && s.delete && !s.reviewed ? "review" : "ok";
   return {
     ...r, state,
     title: m ? m[4].replace(/_/g, " ") : r.name,
     date: m ? `${+m[3]}. ${+m[2]}. ${m[1]}` : "",
     short: r.path.split(/[\\/]/).slice(-2).join("\\"),
-    status: state === "review" ? `● Zkontroluj ${n(s.delete)} vyřazených` : state === "ok" ? (s?.reviewed ? "✓ Zkontrolováno" : "Roztříděno") : "○ Neroztříděno",
+    status: state === "review" ? `● Zkontroluj ${n(s.delete)} vyřazených` : state === "ok" ? (s?.reviewed || r.edited ? "✓ Zkontrolováno" : "Roztříděno") : "○ Neroztříděno",
   };
 }
 
@@ -199,7 +200,7 @@ function rowHtml(r) {
         ? `${n(s.untouched)} bez hodnocení · ${n(s.delete)} ke smazání`
         : `${n(s.good)} · ${n(s.unsure)} · ${n(s.delete)}`}</span>`;
   }
-  return `<div class="tr" role="row">
+  return `<div class="tr ${r.state === "ok" ? "done" : ""}" role="row">
     <span class="cell" role="cell"><span class="name">${esc(r.title)}</span><span class="path mono">${esc(r.short)}</span></span>
     <span class="cell" role="cell"><span>${esc(r.date)}</span><span class="num" style="color:var(--hint)">${s ? `${n(s.total)} fotek` : ""}</span></span>
     <span class="cell" role="cell" style="gap:6px">${split}</span>
@@ -215,9 +216,10 @@ function rowHtml(r) {
 function cardTile(r) {
   const s = r.summary, next = r.culled ? "Zkontrolovat" : "Roztřídit";
   const meta = [r.date, s ? `${n(s.total)} fotek` : ""].filter(Boolean).join(" · ");
-  return `<div class="ev">
+  const flag = { review: "Ke kontrole", none: "Neroztříděno" }[r.state];
+  return `<div class="ev ${flag ? "" : "done"}">
     <button class="mosaic" data-act="${r.culled ? "review" : "cull"}" data-path="${esc(r.path)}" data-cover="${esc(r.path)}"
-      aria-label="${next}: ${esc(r.title)}">${coverImgs(r.path)}<span class="next" aria-hidden="true">${next}</span></button>
+      aria-label="${next}: ${esc(r.title)}">${coverImgs(r.path)}${flag ? `<span class="flag st-${r.state}" aria-hidden="true">${flag}</span>` : ""}<span class="next" aria-hidden="true">${next}</span></button>
     <div class="ev-meta">
       <span class="ev-title"><span class="name" title="${esc(r.short)}">${esc(r.title)}</span>
         <button class="icon-btn" data-act="menu" data-path="${esc(r.path)}" data-culled="${r.culled ? 1 : ""}" data-delete="${s?.delete ? 1 : ""}" data-summary="${r.results ? 1 : ""}"
