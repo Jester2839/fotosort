@@ -84,3 +84,11 @@ def test_sorted_by_exif_time_and_prewarm(event, tmp_path, monkeypatch):  # noqa:
     assert (event / "_ke_smazani" / "_casy.json").exists()
     review.prewarm(event)
     assert len(list((tmp_path / "thumbs").rglob("*.jpg"))) == len(names)
+
+
+def test_covers_spread_over_event(event):  # noqa: F811
+    ids = review.covers(event)
+    assert len(ids) == 3 and len(set(ids)) == 3
+    assert all((event / i).exists() for i in ids)
+    assert main(["cull", str(event), "-y", "--bez-ai"]) == 0
+    assert all(not i.startswith("_ke_smazani") for i in review.covers(event))  # jen z výběru

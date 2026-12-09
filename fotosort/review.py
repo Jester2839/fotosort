@@ -116,6 +116,17 @@ def photos(folder: Path) -> dict:
             "reviewed": _reviewed(folder), "summary": (_trash(folder) / C.CULL_SUMMARY).exists()}
 
 
+def covers(folder: Path, count: int = 3) -> list[str]:
+    """Pár fotek akce pro mozaiku v Knihovně: rovnoměrně přes celou akci, u roztříděné z ★★★ výběru."""
+    shots = _shots(folder) | _shots(folder / C.PHOTO_SUBFOLDER)
+    good = {Path(r["z"]).stem.upper() for r in _log_rows(folder) if r["do"] == "xmp" and r["duvod"] == "good"}
+    stems = sorted(s for s in shots if s in good)
+    if len(stems) < count:
+        stems = sorted(shots)  # název ≈ pořadí focení (DSC00001…), EXIF by tu byl zbytečně pomalý
+    picks = [stems[i * len(stems) // count] for i in range(min(count, len(stems)))]
+    return [shots[s][0].relative_to(folder).as_posix() for s in picks]
+
+
 def _times(folder: Path, items: list[dict]) -> dict[str, str]:
     """Čas pořízení z EXIFu, kešovaný v _ke_smazani/_casy.json (čtení EXIFu u 2000 RAW trvá pár sekund)."""
     path = _trash(folder) / C.CULL_TIMES

@@ -25,10 +25,13 @@ const ICON = {
   search: svg('<circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/>', 14, 'stroke-width="2.2"'),
   more: '<svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg>',
   check: svg('<path d="M5 12l5 5L20 7"/>', 12, 'stroke-width="3"'),
+  grid: svg('<rect x="4" y="4" width="7" height="7" rx="1"/><rect x="13" y="4" width="7" height="7" rx="1"/><rect x="4" y="13" width="7" height="7" rx="1"/><rect x="13" y="13" width="7" height="7" rx="1"/>', 16),
+  list: svg('<path d="M4 6h16M4 12h16M4 18h16"/>', 16),
 };
 
 const S = {
   init: null, screen: "library", filter: "all", query: "",
+  libView: localStorage.getItem("fotosort.libView") === "list" ? "list" : "grid",  // karty s mozaikou / seznam
   scan: null, scanCard: "", scanError: "", cuts: new Set(), names: [], preview: null,
   opts: { sort: true, ai: true, categories: false, strictness: 2 },
   job: null, results: null, update: null, updating: false,
@@ -116,7 +119,8 @@ function renderLibrary() {
   const { cards, root, rootExists } = S.init;
   const all = S.init.recent.map(eventInfo);
   const count = (f) => all.filter((r) => f === "all" || r.state === f).length;
-  const cardHtml = cards.map((c) => `<div class="notice card" role="status">${ICON.card}
+  const grid = S.libView === "grid";
+  const cardHtml = grid ? "" : cards.map((c) => `<div class="notice card" role="status">${ICON.card}
       <div class="t"><b style="font-weight:400">Karta ${esc(c.label)}</b><span>Fotky se zkopírují do knihovny, karta zůstane beze změny.</span></div>
       <button class="btn primary" data-act="import" data-card="${esc(c.path)}">Importovat</button></div>`).join("");
   const tabs = [["all", "Vše"], ["review", "Ke kontrole"], ["none", "Neroztříděné"]].map(([f, label]) =>
@@ -129,12 +133,15 @@ function renderLibrary() {
       <span class="mono" style="color:var(--hint)">${esc(root)}</span><button class="btn link" data-act="root">Změnit</button>
       <span class="grow"></span>
       <div class="tabs" role="tablist" aria-label="Zobrazit">${tabs}</div>
+      <div class="seg" role="group" aria-label="Zobrazení">
+        <button class="icon-btn" data-act="lib-view" data-view="grid" aria-pressed="${grid}" title="Karty s náhledy">${ICON.grid}</button>
+        <button class="icon-btn" data-act="lib-view" data-view="list" aria-pressed="${!grid}" title="Seznam">${ICON.list}</button></div>
       <label class="search">${ICON.search}<input type="text" data-search aria-label="Hledat akci" placeholder="Hledat akci" value="${esc(S.query)}"></label>
       <button class="btn" data-act="pick-cull" title="Akce, která v seznamu není: výsledky, vrácení nebo roztřídění">Otevřít složku…</button>
     </div>
     ${cardHtml}
     <div id="lib-rows"></div>
-    ${all.length ? `<div class="legend"><span><i class="b-good"></i>★★★ výběr</span><span><i class="b-unsure"></i>★ nejisté / bez hodnocení</span>
+    ${all.length && !grid ? `<div class="legend"><span><i class="b-good"></i>★★★ výběr</span><span><i class="b-unsure"></i>★ nejisté / bez hodnocení</span>
       <span><i class="b-delete"></i>ke smazání</span>
       <span style="margin-left:auto">Zkontrolovat ukáže vyřazené fotky. ⋯ otevře složky v Průzkumníku.</span></div>` : ""}
   </main>`;
@@ -152,6 +159,16 @@ function renderRows() {
   }
   const q = S.query.trim().toLowerCase();
   const rows = all.filter((r) => (S.filter === "all" || r.state === S.filter) && (!q || r.name.toLowerCase().includes(q) || r.title.toLowerCase().includes(q)));
+  if (S.libView === "grid") {
+    const cards = S.init.cards.map((c) => `<div class="ev"><div class="mosaic import">${ICON.card.replace('width="22" height="22"', 'width="28" height="28"')}
+        <span>Karta ${esc(c.label)}</span><span class="hint">Karta zůstane beze změny.</span>
+        <button class="btn primary" data-act="import" data-card="${esc(c.path)}">Importovat</button></div>
+      <span class="hint">Vložená karta</span></div>`).join("");
+    box.innerHTML = `<div class="ev-grid">${cards}${rows.map(cardTile).join("")}</div>
+      ${rows.length ? "" : '<p class="hint" style="padding:16px 4px">Žádná akce neodpovídá filtru.</p>'}`;
+    coverObserve();
+    return;
+  }
   box.innerHTML = `<div class="table" role="table" aria-label="Akce">
     <div class="tr head" role="row"><span role="columnheader">Akce</span><span role="columnheader">Focení</span>
       <span role="columnheader">Výsledek třídění</span><span role="columnheader">Stav</span><span role="columnheader" style="text-align:right">Další krok</span></div>
@@ -181,6 +198,50 @@ function rowHtml(r) {
                  : `<button class="btn" data-act="cull" data-path="${esc(r.path)}">Roztřídit</button>`}
       <button class="icon-btn" data-act="menu" data-path="${esc(r.path)}" data-culled="${r.culled ? 1 : ""}" data-delete="${s?.delete ? 1 : ""}" data-summary="${r.results ? 1 : ""}"
         aria-label="Další akce: ${esc(r.title)}" aria-haspopup="menu">${ICON.more}</button></span></div>`;
+}
+
+// Karta akce: mozaika tří fotek (náhledy ze stejné cache jako Kontrola akce), klik = další krok.
+function cardTile(r) {
+  const s = r.summary, next = r.culled ? "Zkontrolovat" : "Roztřídit";
+  const meta = [r.date, s ? `${n(s.total)} fotek` : ""].filter(Boolean).join(" · ");
+  return `<div class="ev">
+    <button class="mosaic" data-act="${r.culled ? "review" : "cull"}" data-path="${esc(r.path)}" data-cover="${esc(r.path)}"
+      aria-label="${next}: ${esc(r.title)}">${coverImgs(r.path)}<span class="next" aria-hidden="true">${next}</span></button>
+    <div class="ev-meta">
+      <span class="ev-title"><span class="name" title="${esc(r.short)}">${esc(r.title)}</span>
+        <button class="icon-btn" data-act="menu" data-path="${esc(r.path)}" data-culled="${r.culled ? 1 : ""}" data-delete="${s?.delete ? 1 : ""}" data-summary="${r.results ? 1 : ""}"
+          aria-label="Další akce: ${esc(r.title)}" aria-haspopup="menu">${ICON.more}</button></span>
+      <span class="hint">${esc(meta)}</span>
+      <span class="st-${r.state}" style="font-size:13px">${esc(r.status)}</span></div></div>`;
+}
+
+const covers = new Map();  // složka akce → [data URL]; přežije překreslení knihovny
+const coverWanted = new Set(); let coverLoading = 0, coverObs = null;
+const coverImgs = (path) => (covers.get(path) || []).map((src) => `<img alt="" src="${src}">`).join("");
+
+function coverObserve() {
+  coverObs?.disconnect(); coverWanted.clear();
+  coverObs = new IntersectionObserver((entries) => {
+    for (const e of entries) {
+      const p = e.target.dataset.cover;
+      if (e.isIntersecting && !covers.has(p)) coverWanted.add(p); else coverWanted.delete(p);
+    }
+    coverPump();
+  }, { rootMargin: "400px 0px" });
+  document.querySelectorAll("[data-cover]").forEach((t) => { if (!covers.has(t.dataset.cover)) coverObs.observe(t); });
+}
+
+async function coverPump() {
+  while (coverLoading < 2 && coverWanted.size) {  // 2 akce najednou, ať knihovna nebrzdí okno
+    const path = coverWanted.values().next().value; coverWanted.delete(path); coverLoading++;
+    (async () => {
+      const ids = (await window.pywebview.api.covers(path).catch(() => null)) || [];
+      const res = await Promise.all(ids.map((id) => window.pywebview.api.thumb(path, id, 480).catch(() => ({}))));
+      covers.set(path, res.map((r) => r.src).filter(Boolean));
+      const m = document.querySelector(`[data-cover="${CSS.escape(path)}"]`);
+      if (m) m.insertAdjacentHTML("afterbegin", coverImgs(path));
+    })().finally(() => { coverLoading--; coverPump(); });
+  }
 }
 
 function updateHtml() {
@@ -1052,6 +1113,8 @@ async function act(name, el, e = {}) {
     }
     case "job": go("progress"); break;
     case "filter": S.filter = el.dataset.f; renderLibrary(); break;
+    case "lib-view": S.libView = el.dataset.view; localStorage.setItem("fotosort.libView", S.libView); renderLibrary();
+      $(`[data-act="lib-view"][data-view="${S.libView}"]`)?.focus(); break;
     case "menu": openMenu(el); break;
     case "import": if (el.dataset.card) startImport(el.dataset.card); break;
     case "root": { const r = await call("choose_root"); if (r) { S.init.root = r.root; S.init.recent = r.recent; render(); } break; }
