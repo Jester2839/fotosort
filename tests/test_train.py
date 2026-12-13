@@ -206,3 +206,23 @@ def test_personal_features_relative_to_event_and_old_model_loads(tmp_path):
     s = ai.Scorer(None, None, pretrained=None, personal_weights=old)
     assert s.personal.in_features == 768
     assert len(s.score_embeddings(torch.nn.functional.normalize(torch.randn(4, 768), dim=-1))) == 4
+
+
+def test_label_event_nikon_names_and_exports_inside_vyber(tmp_path):
+    """Starší akce: Nikon DSC_1234.NEF, exporty v _Vyber/_Upraveno, výběrová kola Vyber1–3."""
+    ev = tmp_path / "2025" / "251008_japonsko"
+    jpg(ev / "DSC_0001.JPG", "2025:10:08 10:00:01")                    # nevybraná v kořeni
+    jpg(ev / "_vyber" / "Vyber1" / "DSC_0002.JPG", "2025:10:08 10:00:02")
+    jpg(ev / "_vyber" / "Vyber3" / "DSC_0003.JPG", "2025:10:08 10:00:03")
+    jpg(ev / "DSC_0003.JPG", "2025:10:08 10:00:03")                    # kopie z kola výběru
+    jpg(ev / "_vyber" / "Vyber1" / "DSC_0003.JPG", "2025:10:08 10:00:03")
+    jpg(ev / "_vyber" / "_Upraveno" / "DSC_0003.jpg", "2025:10:08 10:00:03")
+    labels = train.label_event(ev)
+    got = {s.stem: l for s, l in zip(labels.shots, labels.labels)}
+    assert got == {"DSC_0001": 0, "DSC_0002": 0, "DSC_0003": 1}
+    assert (labels.exports, labels.matched) == (1, 1)
+
+
+def test_token_normalizes_prefixes():
+    assert train._token("261203_171728_DSC05307") == train._token("DSC05307") == "DSC05307"
+    assert train._token("DSC_5080 kopie") == "DSC5080" and train._token("IMG_1") is None
