@@ -31,7 +31,7 @@ v historii gitu.
       (logo, ikona, případně název v aplikaci).
 - [ ] **Profesionálnější vzhled a UX/UI ovládacích prvků** — *implementace (Claude), diskuse
       o směru s Jakubem*. Tlačítka, checkboxy, posuvníky a celkové fungování aplikace.
-      Připomínka pro Jakuba: případně nainstalovat „taste“ skill.
+      Připomínka pro Jakuba: případně nainstalovat „taste skill“.
 
 ## Jakub
 
