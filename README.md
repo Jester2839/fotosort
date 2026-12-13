@@ -1,3 +1,5 @@
+<img src="docs/logo.png" width="96" alt="">
+
 # fotosort
 
 Import fotek ze Sony a6700 do knihovny `_Foto` a hrubé třídění pro Lightroom Classic.
