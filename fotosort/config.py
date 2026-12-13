@@ -4,8 +4,11 @@ from pathlib import Path
 
 LIBRARY_ROOT = Path(r"C:\Users\jakub\OneDrive\Dokumenty\_Foto")
 
-PHOTO_EXTS = {".arw", ".nef", ".jpg", ".jpeg"}  # NEF: starší fotky z Nikonu
-RAW_EXTS = {".arw", ".nef"}
+# RAW běžných značek; náhled se bere z vloženého JPEG (rawpy/LibRaw). Sony, Nikon, Canon, Fuji,
+# Olympus/OM, Panasonic, Pentax, Samsung, Adobe DNG (i z mobilů).
+RAW_EXTS = {".arw", ".srf", ".sr2", ".nef", ".nrw", ".cr2", ".cr3", ".crw", ".raf", ".orf", ".rw2",
+            ".pef", ".srw", ".dng"}
+PHOTO_EXTS = {".jpg", ".jpeg", *RAW_EXTS}
 VIDEO_EXTS = {".mp4"}
 
 # Nová akce se navrhne, když mezi dvěma dny s fotkami je aspoň tolik celých dnů bez fotek.
@@ -106,7 +109,7 @@ PERSONAL_DIR = "osobni"
 PERSONAL_ACTIVE = "aktivni.json"
 # Trénink: nevybraná fotka skoro stejná jako vybraná (CLIP podobnost a do tolika sekund) se vynechá.
 # shortcut: odhad, nekalibrované na Jakubových fotkách; doladit podle počtu vynechaných v logu.
-TRAIN_DUP_SIM = 0.93
+TRAIN_DUP_SIM = 0.95  # 0.93 vynechalo 21 % fotek (13. 12.), to bylo moc
 TRAIN_DUP_GAP_S = 60
 PERSONAL_MODEL = "osobni_vkus.pt"  # jediný model ze starší verze; při startu se převede na první verzi
 
