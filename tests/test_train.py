@@ -213,13 +213,14 @@ def test_label_event_nikon_names_and_exports_inside_vyber(tmp_path):
     ev = tmp_path / "2025" / "251008_japonsko"
     jpg(ev / "DSC_0001.JPG", "2025:10:08 10:00:01")                    # nevybraná v kořeni
     jpg(ev / "_vyber" / "Vyber1" / "DSC_0002.JPG", "2025:10:08 10:00:02")
-    jpg(ev / "_vyber" / "Vyber3" / "DSC_0003.JPG", "2025:10:08 10:00:03")
+    jpg(ev / "_vyber" / "Vyber3" / "DSC_0003.NEF", "2025:10:08 10:00:03")
     jpg(ev / "DSC_0003.JPG", "2025:10:08 10:00:03")                    # kopie z kola výběru
     jpg(ev / "_vyber" / "Vyber1" / "DSC_0003.JPG", "2025:10:08 10:00:03")
     jpg(ev / "_vyber" / "_Upraveno" / "DSC_0003.jpg", "2025:10:08 10:00:03")
     labels = train.label_event(ev)
     got = {s.stem: l for s, l in zip(labels.shots, labels.labels)}
     assert got == {"DSC_0001": 0, "DSC_0002": 0, "DSC_0003": 1}
+    assert next(s for s in labels.shots if s.stem == "DSC_0003").files[0].suffix == ".NEF"  # Nikon RAW se čte
     assert (labels.exports, labels.matched) == (1, 1)
 
 

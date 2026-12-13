@@ -31,7 +31,7 @@ class Analysis:
 
 
 def load_preview(files: list[Path], edge: int = PREVIEW_EDGE) -> Image.Image:
-    """RGB náhled. Preferuje JPG (rychlé díky draft mode), jinak vložený JPEG z ARW."""
+    """RGB náhled. Preferuje JPG (rychlé díky draft mode), jinak vložený JPEG z RAW (ARW, NEF)."""
     jpg = next((f for f in files if f.suffix.lower() not in RAW_EXTS), None)
     if jpg:
         img = Image.open(jpg)
