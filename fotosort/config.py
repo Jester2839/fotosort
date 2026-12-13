@@ -4,8 +4,8 @@ from pathlib import Path
 
 LIBRARY_ROOT = Path(r"C:\Users\jakub\OneDrive\Dokumenty\_Foto")
 
-PHOTO_EXTS = {".arw", ".jpg", ".jpeg"}
-RAW_EXTS = {".arw"}
+PHOTO_EXTS = {".arw", ".nef", ".jpg", ".jpeg"}  # NEF: starší fotky z Nikonu
+RAW_EXTS = {".arw", ".nef"}
 VIDEO_EXTS = {".mp4"}
 
 # Nová akce se navrhne, když mezi dvěma dny s fotkami je aspoň tolik celých dnů bez fotek.
