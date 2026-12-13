@@ -250,7 +250,9 @@ def event_weights(groups: list[int]):
     return len(groups) / (len(counts) * counts[g])
 
 
-def fit(X, y, lam: float, w=None):
+def fit(X, y, lam: float, w=None, groups=None):
+    """groups=None: každá fotka zvlášť (vybraná ano/ne). groups = akce fotek: párové učení,
+    model se učí dát vybrané vyšší skóre než nevybrané ze stejné akce (každá akce stejnou váhou)."""
     import torch
     import torch.nn.functional as F
 
@@ -259,11 +261,21 @@ def fit(X, y, lam: float, w=None):
     head = personal_head(X.shape[1])
     pos_weight = (len(y) - y.sum()) / y.sum()  # vybraných je málo, ať je model neignoruje
     opt = torch.optim.LBFGS(head.parameters(), max_iter=300, line_search_fn="strong_wolfe")
+    pairs = []
+    if groups is not None:
+        g = torch.as_tensor(groups)
+        pairs = [(torch.where((g == e) & (y == 1))[0], torch.where((g == e) & (y == 0))[0]) for e in g.unique()]
+        pairs = [(p, n) for p, n in pairs if len(p) and len(n)]
+
+    def data_loss():
+        s = head(X).squeeze(-1)
+        if not pairs:
+            return F.binary_cross_entropy_with_logits(s, y, weight=w, pos_weight=pos_weight)
+        return torch.stack([F.softplus(s[n][None, :] - s[p][:, None]).mean() for p, n in pairs]).mean()
 
     def closure():
         opt.zero_grad()
-        loss = (F.binary_cross_entropy_with_logits(head(X).squeeze(-1), y, weight=w, pos_weight=pos_weight)
-                + lam * head.weight.pow(2).sum())
+        loss = data_loss() + lam * head.weight.pow(2).sum()
         loss.backward()
         return loss
 
@@ -272,10 +284,11 @@ def fit(X, y, lam: float, w=None):
 
 
 def cross_validate(X, y, groups: list[int], lam: float, evals: list[bool] | None = None,
-                   w=None) -> tuple[float, float]:
+                   w=None, pairwise: bool = False) -> tuple[float, float, list[float]]:
     """Vždy se drží stranou celé akce: série skoro stejných snímků by jinak výsledek přikrášlily.
 
     evals: které fotky se počítají do metrik (trénuje se na všech). w: váhy fotek pro fit.
+    Vrací (průměrné AUC, průměrný podíl vybraných nahoře, AUC jednotlivých akcí v pořadí groups).
     """
     import torch
 
@@ -283,16 +296,17 @@ def cross_validate(X, y, groups: list[int], lam: float, evals: list[bool] | None
     folds = min(5, n_events)
     g = torch.tensor(groups)
     ev = torch.tensor(evals) if evals is not None else torch.ones(len(groups), dtype=torch.bool)
-    per_event = []
+    per_event = {}
     for f in range(folds):
         test = (g % folds) == f
-        head = fit(X[~test], y[~test], lam, None if w is None else w[~test])
+        head = fit(X[~test], y[~test], lam, None if w is None else w[~test], g[~test] if pairwise else None)
         with torch.no_grad():
             s = head(X).squeeze(-1)
         for e in range(f, n_events, folds):
             m = (g == e) & ev
-            per_event.append((s[m].tolist(), y[m].int().tolist()))
-    return mean_metrics(per_event)
+            per_event[e] = (s[m].tolist(), y[m].int().tolist())
+    ordered = [per_event[e] for e in sorted(per_event)]
+    return (*mean_metrics(ordered), [auc(s, l) for s, l in ordered])
 
 
 # --- uložené verze osobního modelu (models/osobni/<id>.pt + .json, aktivní v aktivni.json) ---
@@ -502,29 +516,36 @@ def run(root: Path, rep, crit: dict | None = None, name: str = "") -> dict:
         rep.log(f"Vynechávám {dups} nevybraných fotek skoro stejných jako vybraná (snímky z téže dávky).")
 
     laion_auc, laion_rec = mean_metrics(per_event_laion)
-    results = {lam: cross_validate(X, y, groups, lam, evals, w) for lam in LAMBDAS}
-    best = max(results, key=lambda lam: results[lam][0])
-    my_auc, my_rec = results[best]
+    laion_aucs = [auc(s, l) for s, l in per_event_laion]
+    # Párové učení i po fotkách, každé se 3 silami regularizace; vyhraje lepší AUC na neviděných akcích.
+    results = {(pw, lam): cross_validate(X, y, groups, lam, evals, w, pw) for pw in (True, False) for lam in LAMBDAS}
+    best = max(results, key=lambda k: results[k][0])
+    my_auc, my_rec, my_aucs = results[best]
+    wins = sum(m > l for m, l in zip(my_aucs, laion_aucs))
     # Pro srovnání postup před 12/2026: jen CLIP embedding, bez průměru akce a bez vah akcí (na stejných datech).
-    old_auc, old_rec = max((cross_validate(torch.cat(raw), y, groups, lam, evals) for lam in LAMBDAS),
-                           key=lambda r: r[0])
+    old_auc, old_rec, _ = max((cross_validate(torch.cat(raw), y, groups, lam, evals) for lam in LAMBDAS),
+                              key=lambda r: r[0])
     share = C.STRICTNESS[C.DEFAULT_STRICTNESS][0]
     rep.log(f"Fotky: {len(ys)} z {len(per_event_laion)} akcí, z toho {int(y.sum())} vybraných.")
     rep.log("Ověření na akcích, které model při tréninku neviděl:")
     rep.log(f"  {'':34}LAION   dřívější postup   tvůj model")
     rep.log(f"  {'AUC (0.5 = náhoda, 1 = dokonalé)':34}{laion_auc:.2f}    {old_auc:.2f}              {my_auc:.2f}")
     rep.log(f"  {f'tvých vybraných v horních {share:.0%}':34}{laion_rec:.0%}     {old_rec:.0%}               {my_rec:.0%}")
+    rep.log(f"Tvůj model ({'párové učení' if best[0] else 'po fotkách'}) řadí líp než LAION "
+            f"v {wins} z {len(my_aucs)} akcí.")
 
     result.update(photos=len(ys), positives=int(y.sum()), trained_events=len(per_event_laion),
                   laion_auc=laion_auc, laion_recall=laion_rec, auc=my_auc, recall=my_rec, share=share,
-                  old_auc=old_auc, old_recall=old_rec, duplicates=dups,
+                  old_auc=old_auc, old_recall=old_rec, duplicates=dups, wins=wins, pairwise=best[0],
                   date=datetime.now().isoformat(timespec="minutes"))
     rep.progress("fit", 1, 1, "")
     when = datetime.now()
-    better = my_auc >= laion_auc + MIN_GAIN and my_rec >= laion_rec
+    # Znatelně lepší = o MIN_GAIN vyšší AUC, nebo lepší AUC a výhra aspoň ve 2/3 akcí (průměr může táhnout jedna akce).
+    better = my_rec >= laion_rec and (my_auc >= laion_auc + MIN_GAIN
+                                      or (my_auc > laion_auc and wins >= 2 / 3 * len(my_aucs)))
     mid = when.strftime("%Y%m%d_%H%M%S")
     result.update(id=mid, name=name.strip() or default_name(when), better=better)
-    head = fit(X, y, best, w)
+    head = fit(X, y, best[1], w, groups if best[0] else None)
     _dir().mkdir(parents=True, exist_ok=True)
     result["saved"] = True
     torch.save({"state": head.state_dict()}, _dir() / f"{mid}.pt")
