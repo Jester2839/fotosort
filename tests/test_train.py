@@ -63,8 +63,9 @@ def test_cross_validate_learns_separable_taste():
     X = torch.nn.functional.normalize(torch.randn(1200, 768, generator=g), dim=-1)
     y = (X @ taste > 0).float()
     groups = [i // 200 for i in range(1200)]  # 6 akcí
-    auc, rec = train.cross_validate(X, y, groups, 1e-4)
-    assert auc > 0.8 and rec > 0.6
+    for pairwise in (False, True):
+        auc, rec, aucs = train.cross_validate(X, y, groups, 1e-4, pairwise=pairwise)
+        assert auc > 0.8 and rec > 0.6 and len(aucs) == 6 and min(aucs) > 0.7
 
 
 def test_assign_ranks_by_personal_score_when_present():
