@@ -103,6 +103,10 @@ NARROW_SUBFOLDER = "uzke"
 # Verze osobního modelu: %LOCALAPPDATA%\fotosort\models\osobni\<id>.pt + .json; zapnutá je v aktivni.json.
 PERSONAL_DIR = "osobni"
 PERSONAL_ACTIVE = "aktivni.json"
+# Trénink: nevybraná fotka skoro stejná jako vybraná (CLIP podobnost a do tolika sekund) se vynechá.
+# shortcut: odhad, nekalibrované na Jakubových fotkách; doladit podle počtu vynechaných v logu.
+TRAIN_DUP_SIM = 0.93
+TRAIN_DUP_GAP_S = 60
 PERSONAL_MODEL = "osobni_vkus.pt"  # jediný model ze starší verze; při startu se převede na první verzi
 
 # --- Podobné záběry (5★ výběr z Lightroomu) ---

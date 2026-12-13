@@ -631,9 +631,10 @@ function renderTrained() {
       <div><span class="k">Ukazatel</span><span class="h">AUC: šance, že tvoje vybraná fotka dostane vyšší skóre než nevybraná (0,5 = náhoda)</span>
         <span class="h">Kolik tvých vybraných by appka dala do horních ${pct0(r.share)}</span></div>
       <div><span class="k">LAION</span><span class="v">${dec(r.laion_auc)}</span><span class="h">${pct0(r.laion_recall)} tvých vybraných</span></div>
+      ${r.old_auc == null ? "" : `<div><span class="k">Dřívější postup</span><span class="v">${dec(r.old_auc)}</span><span class="h">${pct0(r.old_recall)} tvých vybraných</span></div>`}
       <div><span class="k ${r.active ? "st-good" : ""}">Tvůj model</span><span class="v">${dec(r.auc)}</span><span class="h">${pct0(r.recall)} tvých vybraných</span></div>
     </div>
-    <p class="hint">${n(r.photos)} fotek z ${n(r.trained_events)} akcí, z toho ${n(r.positives)} vybraných.</p></section>`;
+    <p class="hint">${n(r.photos)} fotek z ${n(r.trained_events)} akcí, z toho ${n(r.positives)} vybraných.${r.duplicates ? ` Vynecháno ${n(r.duplicates)} nevybraných skoro stejných jako vybraná (z téže dávky).` : ""}</p></section>`;
   const missed = r.exports - r.matched;
   $("#screen").innerHTML = `<div class="subbar"><button class="icon-btn" data-act="mod" data-mod="models" aria-label="Zpět na modely">${ICON.back}</button>
       <h1>Trénink osobního modelu</h1><span class="hint">${n(r.usable)} z ${n(r.events)} akcí šlo použít</span></div>
