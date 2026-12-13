@@ -448,9 +448,12 @@ def run(root: Path) -> int:
         models.MODEL_DIR.parent.mkdir(parents=True, exist_ok=True)
         sys.stdout = sys.stderr = open(models.MODEL_DIR.parent / "fotosort.log", "a", encoding="utf-8",
                                        buffering=1)
+    if os.name == "nt":  # vlastní skupina na liště, jinak Windows ukáže ikonu Pythonu
+        import ctypes
+        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("Fotosort")
     api = Api(root)
     window = webview.create_window("Fotosort", url=str(WEB / "index.html"), js_api=api,
                                    width=1280, height=860, min_size=(900, 640), background_color="#161616")
     api._window = window
-    webview.start()
+    webview.start(icon=str(Path(__file__).parent / "fotosort.ico"))  # ve Windows od pywebview 6.2
     return 0
