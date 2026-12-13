@@ -104,3 +104,18 @@ NARROW_SUBFOLDER = "uzke"
 PERSONAL_DIR = "osobni"
 PERSONAL_ACTIVE = "aktivni.json"
 PERSONAL_MODEL = "osobni_vkus.pt"  # jediný model ze starší verze; při startu se převede na první verzi
+
+# --- Podobné záběry (5★ výběr z Lightroomu) ---
+# Fotky s aspoň tolika ★ v XMP (v LR je ulož do souborů: Ctrl+S) se seskupí podle podobnosti.
+SIMILAR_MIN_RATING = 5
+# Podobnost CLIP embeddingů (kosinus, 1 = stejné). Skupina vzniká, když je průměrná podobnost
+# fotek v ní aspoň SIMILAR_MIN. Fotky dál od sebe než SIMILAR_WINDOW_MIN minut mají podobnost
+# sníženou o SIMILAR_TIME_PENALTY (stejné místo jindy = spíš jiný záběr).
+# shortcut: prahy odhadnuté, ne kalibrované na Jakubových fotkách; doladit po prvním vyzkoušení.
+SIMILAR_MIN = 0.88
+SIMILAR_WINDOW_MIN = 15
+SIMILAR_TIME_PENALTY = 0.05
+# Kolik nejlepších ze skupiny navrhnout nechat: 1, u skupin od SIMILAR_KEEP_TWO_FROM fotek 2.
+SIMILAR_KEEP_TWO_FROM = 5
+SIMILAR_KEYWORD = "Podobné"  # Fotosort|Podobné|01, 02…
+SIMILAR_DROP_KEYWORD = "Navrženo vyřadit"  # Fotosort|Navrženo vyřadit
