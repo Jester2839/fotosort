@@ -34,7 +34,7 @@ from . import config as C
 from . import lrcat, xmp
 from .media import Shot, collect_photos
 
-_DSC = re.compile(r"_?DSC\d+")
+_DSC = re.compile(r"DSC_?(\d+)")  # Sony DSC01234, Nikon DSC_1234
 LAMBDAS = (1e-4, 1e-3, 1e-2)  # síla regularizace; vybere se křížovou validací
 MIN_EVENTS, MIN_POSITIVES = 3, 20
 MIN_GAIN = 0.02  # o kolik musí AUC porazit LAION; menší rozdíl je šum
@@ -108,7 +108,18 @@ def library_years(root: Path) -> list[int]:
 
 def _token(name: str) -> str | None:
     m = _DSC.search(name.upper())
-    return m.group() if m else None
+    return f"DSC{m.group(1)}" if m else None
+
+
+def edited_dirs(folder: Path) -> list[Path]:
+    """Složky s exporty: _upraveno (i _upravene) v akci nebo v _vyber, velikost písmen nehraje roli."""
+    out = []
+    for base in (folder, folder / C.PHOTO_SUBFOLDER):
+        try:
+            out += [d for d in base.iterdir() if d.is_dir() and d.name.lower() in C.EDITED_SUBFOLDERS]
+        except OSError:
+            pass
+    return out
 
 
 def _restored_stems(folder: Path) -> set[str]:
@@ -147,14 +158,21 @@ def match_exports(originals: list[Shot], exports: list[Shot]) -> tuple[set[int],
 def label_event(folder: Path, catalog: dict[str, tuple[int, bool]] | None = None,
                 crit: dict = DEFAULT_CRITERIA) -> EventLabels:
     """catalog: {lrcat.key(cesta): (★, vlajka)} z katalogu Lightroomu; fotky mimo něj se řídí XMP."""
+    edited = edited_dirs(folder)
     shots = collect_photos(folder, recursive=False)
-    if (folder / C.PHOTO_SUBFOLDER).is_dir():
-        shots += collect_photos(folder / C.PHOTO_SUBFOLDER)  # vč. _vyber/uzke
+    if (folder / C.PHOTO_SUBFOLDER).is_dir():  # vč. _vyber/uzke, bez exportů v _vyber/_upraveno
+        shots += [s for s in collect_photos(folder / C.PHOTO_SUBFOLDER)
+                  if not any(s.files[0].is_relative_to(d) for d in edited)]
     rejected_dir = folder / C.CULL_FOLDERS["delete"]
     rejected = collect_photos(rejected_dir) if rejected_dir.is_dir() else []
     shots += rejected
-    edited = folder / C.EDITED_SUBFOLDER
-    exports = collect_photos(edited) if edited.is_dir() else []
+    # Stejná fotka ve víc složkách (kopie po výběrových kolech, např. kořen ⊃ Vyber1 ⊃ Vyber3): nechat
+    # nejhlubší kopii, jinak by se export nedal jednoznačně spárovat a fotka by se učila víckrát.
+    copies: dict[tuple[str, datetime], list[Shot]] = {}
+    for s in shots:
+        copies.setdefault((s.stem.upper(), s.taken), []).append(s)
+    shots = [max(c, key=lambda s: len(s.files[0].parts)) for c in copies.values()]
+    exports = [s for d in edited for s in collect_photos(d)]
     hit, missed = match_exports(shots, exports)
 
     restored = _restored_stems(folder) if crit["restored"] else set()

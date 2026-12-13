@@ -417,9 +417,9 @@ def _short_summary(folder: Path) -> dict | None:
 
 def _has_edits(folder: Path) -> bool:
     """V _upraveno je aspoň jeden export: akce je hotová, i když ji Fotosort netřídil (starší akce)."""
-    edited = folder / C.EDITED_SUBFOLDER
     try:
-        return any(p.is_file() and p.suffix.lower() in C.PHOTO_EXTS for p in edited.rglob("*"))
+        return any(p.is_file() and p.suffix.lower() in C.PHOTO_EXTS
+                   for d in train.edited_dirs(folder) for p in d.rglob("*"))
     except OSError:
         return False
 

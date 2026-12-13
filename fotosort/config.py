@@ -99,6 +99,7 @@ CATEGORY_MIN_PROB = 0.30
 # Učí se z tvých starých akcí: dobrá = má export v _upraveno, leží v _vyber/uzke, nebo má v XMP 5 ★.
 # Ostatní fotky z _vyber té akce jsou „nevybrané“. Akce bez nevybraných fotek se přeskočí.
 EDITED_SUBFOLDER = "_upraveno"
+EDITED_SUBFOLDERS = ("_upraveno", "_upravene")  # i starší název; trénink je hledá i v _vyber
 NARROW_SUBFOLDER = "uzke"
 # Verze osobního modelu: %LOCALAPPDATA%\fotosort\models\osobni\<id>.pt + .json; zapnutá je v aktivni.json.
 PERSONAL_DIR = "osobni"
