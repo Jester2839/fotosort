@@ -178,7 +178,7 @@ kbd { font-family: "Cascadia Mono", Consolas, monospace; font-size: 12px; paddin
 .log .warn { color: var(--warn); }
 .result { display: flex; flex-direction: column; gap: 14px; padding-bottom: 24px; border-bottom: 1px solid var(--line); }
 .result:last-child { border-bottom: 0; }
-.nums { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1px; background: var(--line); }
+.nums { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 1px; background: var(--line); }
 .nums > div { padding: 14px 16px; background: var(--bg); display: flex; flex-direction: column; gap: 4px; }
 .nums .k { font-size: 13px; } .nums .v { font-size: 28px; font-weight: 600; font-variant-numeric: tabular-nums; }
 .nums .h { font-size: 13px; color: var(--hint); line-height: 1.4; }

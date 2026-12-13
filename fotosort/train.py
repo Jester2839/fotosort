@@ -12,8 +12,11 @@ by se model naučil jen „tahle akce je dobrá“.
 
 Co je vybraná fotka, jde při tréninku v GUI změnit (DEFAULT_CRITERIA, uloží se do .json verze).
 
-Model je logistická regrese nad CLIP embeddingem, který appka počítá tak jako tak.
-Ukládá se jen tehdy, když na akcích, které při tréninku neviděl, řadí znatelně líp než LAION.
+Model je logistická regrese nad CLIP embeddingem (appka ho počítá tak jako tak) a LAION skóre,
+obojí minus průměr akce: učí se, čím se vybraná fotka liší od ostatních z téhož focení.
+Každá akce má při tréninku stejnou váhu. Nevybrané fotky skoro stejné jako vybraná (snímek z téže
+dávky) se vynechají: rozdíl mezi nimi je technika nebo výraz, ne vkus, a model by se učil šum.
+Zapne se jen tehdy, když na akcích, které při tréninku neviděl, řadí znatelně líp než LAION.
 """
 
 from __future__ import annotations
@@ -208,19 +211,41 @@ def mean_metrics(per_event: list[tuple[list[float], list[int]]]) -> tuple[float,
 
 # --- trénink ---
 
-def fit(X, y, lam: float):
+def near_duplicates(emb, times: list[datetime], labels: list[int]) -> list[bool]:
+    """True u nevybrané fotky, která je skoro stejná jako některá vybraná a pořízená krátce před/po ní."""
     import torch
+
+    t = torch.tensor([x.timestamp() for x in times], dtype=torch.float64)
+    pos = torch.tensor(labels, dtype=torch.bool)
+    if not pos.any():
+        return [False] * len(labels)
+    close = ((emb @ emb[pos].T) >= C.TRAIN_DUP_SIM) & ((t[:, None] - t[pos][None, :]).abs() <= C.TRAIN_DUP_GAP_S)
+    return (close.any(dim=1) & ~pos).tolist()
+
+
+def event_weights(groups: list[int]):
+    """Každá akce má dohromady stejnou váhu (průměr přes fotky = 1), ať velká focení nepřehluší ostatní."""
+    import torch
+
+    g = torch.tensor(groups)
+    counts = torch.bincount(g).float()
+    return len(groups) / (len(counts) * counts[g])
+
+
+def fit(X, y, lam: float, w=None):
+    import torch
+    import torch.nn.functional as F
 
     from .ai import personal_head
 
-    head = personal_head()
+    head = personal_head(X.shape[1])
     pos_weight = (len(y) - y.sum()) / y.sum()  # vybraných je málo, ať je model neignoruje
-    loss_fn = torch.nn.BCEWithLogitsLoss(pos_weight=pos_weight)
     opt = torch.optim.LBFGS(head.parameters(), max_iter=300, line_search_fn="strong_wolfe")
 
     def closure():
         opt.zero_grad()
-        loss = loss_fn(head(X).squeeze(-1), y) + lam * head.weight.pow(2).sum()
+        loss = (F.binary_cross_entropy_with_logits(head(X).squeeze(-1), y, weight=w, pos_weight=pos_weight)
+                + lam * head.weight.pow(2).sum())
         loss.backward()
         return loss
 
@@ -228,10 +253,11 @@ def fit(X, y, lam: float):
     return head.eval()
 
 
-def cross_validate(X, y, groups: list[int], lam: float, evals: list[bool] | None = None) -> tuple[float, float]:
+def cross_validate(X, y, groups: list[int], lam: float, evals: list[bool] | None = None,
+                   w=None) -> tuple[float, float]:
     """Vždy se drží stranou celé akce: série skoro stejných snímků by jinak výsledek přikrášlily.
 
-    evals: které fotky se počítají do metrik (trénuje se na všech).
+    evals: které fotky se počítají do metrik (trénuje se na všech). w: váhy fotek pro fit.
     """
     import torch
 
@@ -242,7 +268,7 @@ def cross_validate(X, y, groups: list[int], lam: float, evals: list[bool] | None
     per_event = []
     for f in range(folds):
         test = (g % folds) == f
-        head = fit(X[~test], y[~test], lam)
+        head = fit(X[~test], y[~test], lam, None if w is None else w[~test])
         with torch.no_grad():
             s = head(X).squeeze(-1)
         for e in range(f, n_events, folds):
@@ -365,6 +391,7 @@ def run(root: Path, rep, crit: dict | None = None, name: str = "") -> dict:
     import torch
 
     from . import models, pipeline
+    from .ai import personal_features
 
     crit = criteria(crit)
     rep.log(f"Vybraná fotka: {describe(crit)}.")
@@ -421,44 +448,65 @@ def run(root: Path, rep, crit: dict | None = None, name: str = "") -> dict:
         done += len(missing)
         torch.save(cache, cache_path)
 
-    rows, ys, groups, evals, per_event_laion = [], [], [], [], []
+    rows, raw, ys, groups, evals, per_event_laion = [], [], [], [], [], []
+    dups = 0
     for e in usable:
         idx = [i for i, s in enumerate(e.shots) if key(s) in cache]
+        if not idx:
+            continue
+        dup = near_duplicates(torch.stack([cache[key(e.shots[i])] for i in idx]),
+                              [e.shots[i].taken for i in idx], [e.labels[i] for i in idx])
+        dups += sum(dup)
+        idx = [i for i, d in zip(idx, dup) if not d]
         labels = [e.labels[i] for i in idx]
         ev = [e.evals[i] for i in idx]
         eval_labels = [l for l, k in zip(labels, ev) if k]
         if not 0 < sum(eval_labels) < len(eval_labels):  # bez vybraných i nevybraných nejde ověřit
             continue
         emb = torch.stack([cache[key(e.shots[i])] for i in idx])
-        laion = scorer.mlp(emb.to(scorer.device)).squeeze(-1).tolist()
+        with torch.no_grad():
+            laion_t = scorer.mlp(emb.to(scorer.device)).squeeze(-1).cpu()
+        laion = laion_t.tolist()
         per_event_laion.append(([x for x, k in zip(laion, ev) if k], eval_labels))
-        rows.append(emb)
+        rows.append(personal_features(emb, laion_t))
+        raw.append(emb)
         ys += labels
         evals += ev
         groups += [len(per_event_laion) - 1] * len(idx)
+    if len(per_event_laion) < 2:
+        result["error"] = "Po vynechání nenačtených fotek nezbyly aspoň 2 akce k ověření."
+        rep.log(result["error"] + " Neukládám nic.", "warn")
+        return result
     X, y = torch.cat(rows), torch.tensor(ys, dtype=torch.float32)
+    w = event_weights(groups)
     rep.progress("fit", 0, 1, "")
+    if dups:
+        rep.log(f"Vynechávám {dups} nevybraných fotek skoro stejných jako vybraná (snímky z téže dávky).")
 
     laion_auc, laion_rec = mean_metrics(per_event_laion)
-    results = {lam: cross_validate(X, y, groups, lam, evals) for lam in LAMBDAS}
+    results = {lam: cross_validate(X, y, groups, lam, evals, w) for lam in LAMBDAS}
     best = max(results, key=lambda lam: results[lam][0])
     my_auc, my_rec = results[best]
+    # Pro srovnání postup před 12/2026: jen CLIP embedding, bez průměru akce a bez vah akcí (na stejných datech).
+    old_auc, old_rec = max((cross_validate(torch.cat(raw), y, groups, lam, evals) for lam in LAMBDAS),
+                           key=lambda r: r[0])
     share = C.STRICTNESS[C.DEFAULT_STRICTNESS][0]
     rep.log(f"Fotky: {len(ys)} z {len(per_event_laion)} akcí, z toho {int(y.sum())} vybraných.")
     rep.log("Ověření na akcích, které model při tréninku neviděl:")
-    rep.log(f"  {'':34}LAION   tvůj model")
-    rep.log(f"  {'AUC (0.5 = náhoda, 1 = dokonalé)':34}{laion_auc:.2f}    {my_auc:.2f}")
-    rep.log(f"  {f'tvých vybraných v horních {share:.0%}':34}{laion_rec:.0%}     {my_rec:.0%}")
+    rep.log(f"  {'':34}LAION   dřívější postup   tvůj model")
+    rep.log(f"  {'AUC (0.5 = náhoda, 1 = dokonalé)':34}{laion_auc:.2f}    {old_auc:.2f}              {my_auc:.2f}")
+    rep.log(f"  {f'tvých vybraných v horních {share:.0%}':34}{laion_rec:.0%}     {old_rec:.0%}               {my_rec:.0%}")
 
     result.update(photos=len(ys), positives=int(y.sum()), trained_events=len(per_event_laion),
                   laion_auc=laion_auc, laion_recall=laion_rec, auc=my_auc, recall=my_rec, share=share,
+                  old_auc=old_auc, old_recall=old_rec, duplicates=dups,
                   date=datetime.now().isoformat(timespec="minutes"))
     rep.progress("fit", 1, 1, "")
     when = datetime.now()
     better = my_auc >= laion_auc + MIN_GAIN and my_rec >= laion_rec
     mid = when.strftime("%Y%m%d_%H%M%S")
     result.update(id=mid, name=name.strip() or default_name(when), better=better)
-    head = fit(X, y, best)
+    head = fit(X, y, best, w)
     _dir().mkdir(parents=True, exist_ok=True)
     result["saved"] = True
     torch.save({"state": head.state_dict()}, _dir() / f"{mid}.pt")

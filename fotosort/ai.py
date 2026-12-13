@@ -47,9 +47,19 @@ class AestheticMLP(nn.Module):
         return self.layers(x)
 
 
-def personal_head() -> nn.Linear:
-    """Osobní vkus: logistická regrese nad CLIP embeddingem (trénuje train.py)."""
-    return nn.Linear(768, 1)
+def personal_head(n_in: int = 769) -> nn.Linear:
+    """Osobní vkus: logistická regrese nad personal_features (trénuje train.py). 768 = starší model jen z CLIP."""
+    return nn.Linear(n_in, 1)
+
+
+def personal_features(emb: torch.Tensor, laion: torch.Tensor) -> torch.Tensor:
+    """Vstup osobního modelu: CLIP embedding + LAION skóre, obojí minus průměr akce.
+
+    Model se tak učí, čím se tvoje vybraná fotka liší od ostatních ze stejného focení,
+    a ne „tohle bylo hezké focení“. `emb` musí být fotky jedné akce.
+    """
+    x = torch.cat([emb, laion.unsqueeze(-1)], dim=-1)
+    return x - x.mean(dim=0)
 
 
 class Scorer:
@@ -70,7 +80,7 @@ class Scorer:
         self.personal = None
         if personal_weights:
             saved = torch.load(personal_weights, map_location=self.device, weights_only=True)
-            self.personal = personal_head().to(self.device).eval()
+            self.personal = personal_head(saved["state"]["weight"].shape[1]).to(self.device).eval()
             self.personal.load_state_dict(saved["state"])
 
         self.cat_names: list[str] = []
@@ -97,10 +107,14 @@ class Scorer:
 
     @torch.no_grad()
     def score_embeddings(self, emb: torch.Tensor) -> list[Score]:
+        """emb = fotky jedné akce (osobní model je hodnotí vůči jejímu průměru)."""
         emb = emb.to(self.device)
         aesthetic = self.mlp(emb).squeeze(-1).tolist()
-        personal = (torch.sigmoid(self.personal(emb)).squeeze(-1).tolist() if self.personal
-                    else [None] * len(aesthetic))
+        personal = [None] * len(aesthetic)
+        if self.personal:
+            x = (emb if self.personal.in_features == 768  # starší model: jen embedding, bez průměru akce
+                 else personal_features(emb, torch.tensor(aesthetic, device=self.device)))
+            personal = torch.sigmoid(self.personal(x)).squeeze(-1).tolist()
 
         results = [Score(a, personal=p) for a, p in zip(aesthetic, personal)]
         if self.cat_features is not None:

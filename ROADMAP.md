@@ -6,9 +6,8 @@ v historii gitu.
 
 ## Nové body (11. 12. 2026)
 
-- [ ] **Trénink modelu: projít a vylepšit** — *diskuse, pak implementace (Jakub + Claude)*.
-      Claude vysvětlí, jak trénink dnes funguje (data, kritéria, ověření proti LAION), spolu
-      rozhodneme, co vylepšit.
+- [x] **Trénink modelu: projít a vylepšit** — hotovo (13. 12.): vynechání skoro stejných snímků
+      z téže dávky, učení v rámci akce (minus průměr akce, stejná váha akcí), LAION skóre jako vstup.
 - [ ] **Přebrandovat aplikaci** — *Jakub: dodělat logo v Gemini*; pak *Claude: implementace*
       (logo, ikona, případně název v aplikaci).
 - [ ] **Profesionálnější vzhled a UX/UI ovládacích prvků** — *implementace (Claude), diskuse
@@ -17,6 +16,8 @@ v historii gitu.
 
 ## Jakub
 
+- [ ] Pustit **nový trénink** (Modely → Nový trénink) a poslat Claudovi čísla: LAION / Dřívější postup /
+      Tvůj model a kolik snímků z dávek se vynechalo. Podle toho doladit `TRAIN_DUP_SIM` a `TRAIN_DUP_GAP_S`.
 - [ ] Proklikat **vlastní kritéria tréninku** (Modely → Nový trénink): kritéria, název modelu,
       výsledek tréninku. Co nesedí, napsat Claudovi.
 - [ ] Proklikat **Knihovnu**: karty s mozaikou / seznam, „Posledních N akcí“, štítky Ke kontrole /

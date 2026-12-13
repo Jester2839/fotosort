@@ -178,3 +178,31 @@ def test_criteria_validation_and_years(tmp_path):
     (tmp_path / "2022").mkdir()                                       # rok bez akcí
     assert train.library_years(tmp_path) == [2023, 2024, 2025]
     assert [e.parent.name for e in train.event_folders(tmp_path, [2024, 2025])] == ["2024", "2025"]
+
+
+def test_near_duplicates_drops_burst_siblings_of_picked_only():
+    torch = pytest.importorskip("torch")
+    a, b = torch.eye(768)[0], torch.eye(768)[1]
+    emb = torch.stack([a, a, a, b])  # 0 vybraná, 1 stejná hned po ní, 2 stejná o hodinu později, 3 jiná
+    t0 = datetime(2026, 7, 3, 10)
+    times = [t0, t0.replace(second=5), t0.replace(hour=11), t0.replace(second=6)]
+    assert train.near_duplicates(emb, times, [1, 0, 0, 0]) == [False, True, False, False]
+    assert train.near_duplicates(emb, times, [0, 0, 0, 0]) == [False] * 4
+
+
+def test_event_weights_equal_per_event():
+    w = train.event_weights([0, 0, 0, 1])
+    assert w.tolist() == pytest.approx([2 / 3, 2 / 3, 2 / 3, 2.0])
+
+
+def test_personal_features_relative_to_event_and_old_model_loads(tmp_path):
+    torch = pytest.importorskip("torch")
+    from fotosort import ai
+
+    x = ai.personal_features(torch.ones(3, 768), torch.tensor([4.0, 5.0, 6.0]))
+    assert x.shape == (3, 769) and x[:, :768].abs().max() == 0 and x[:, 768].tolist() == [-1, 0, 1]
+    old = tmp_path / "old.pt"  # model ze starší verze: jen 768 vstupů
+    torch.save({"state": ai.personal_head(768).state_dict()}, old)
+    s = ai.Scorer(None, None, pretrained=None, personal_weights=old)
+    assert s.personal.in_features == 768
+    assert len(s.score_embeddings(torch.nn.functional.normalize(torch.randn(4, 768), dim=-1))) == 4
