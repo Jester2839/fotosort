@@ -1,26 +1,8 @@
 # Roadmap
 
 Co ještě zbývá udělat. Hotové body (1–7: verze modelů, názvy, `_ke_smazani` v tréninku, hodnocení
-z Lightroomu, kontrola akce, kritéria tréninku, nový vzhled) jsou smazané, jejich popis je
+z Lightroomu, kontrola akce, kritéria tréninku, nový vzhled) a Podobné záběry v 5★ výběru (PR 18) jsou smazané, jejich popis je
 v historii gitu.
-
-## Priorita: Podobné záběry v 5★ výběru (11. 12. 2026)
-
-- [ ] **Podobné záběry**: *implementace (Claude)*, návrh odsouhlasený Jakubem.
-      Problém: z akce je v 5★ výběru třeba 15 fotek s hodně podobnou kompozicí.
-      Postup:
-      1. Jakub v Lightroomu označí 5★ a uloží metadata do souborů (Ctrl+S, pojistka).
-      2. Ve Fotosortu spustí „Podobné záběry“ na akci. Fotky seskupí podle podobnosti
-         (CLIP embeddingy, které už Fotosort počítá) a blízkého času, např. „15 fotek → 4 skupiny“.
-      3. V každé skupině seřadí podle ostrosti, očí a osobního modelu, nejlepší 1–2 navrhne
-         „nechat“, ostatní „zvaž vyřazení“. Jakub návrhy potvrdí nebo změní klávesami
-         (jako v kontrole akce).
-      4. Výsledek se zapíše do XMP: klíčová slova `Podobné/01`, `Podobné/02`… a `Navrženo vyřadit`.
-      5. V Lightroomu: označit fotky akce → Metadata → Read Metadata from Files, pak filtr podle
-         klíčových slov. Hvězdičky sebere Jakub sám.
-
-      Nic se automaticky nemaže a hodnocení se nemění. Do katalogu `.lrcat` se nezapisuje
-      (jen při zavřeném LR a hrozí poškození), cesta přes XMP je bezpečná.
 
 ## Nové body (11. 12. 2026)
 
@@ -43,6 +25,18 @@ v historii gitu.
 ## Claude
 
 - [ ] Opravit, co Jakub najde při proklikání výše. Jinak teď nic rozpracovaného.
+
+## Poslední: produkční verze ke stažení (13. 12. 2026)
+
+Až po všech bodech výše (nejdřív doladit trénink, vzhled a nálezy z proklikání).
+
+- [ ] **Instalačka z GitHub Releases** — *implementace (Claude)*. Kdokoli si Fotosort stáhne na
+      svoje PC. Při instalaci výběr cílové složky a komponent. V instalačce jen nutné minimum,
+      AI modely a GPU části se stáhnou zvlášť během instalace, ať není zbytečně velká.
+      Bez NVIDIA grafiky poběží AI na CPU pomaleji (s tím se počítá; případně později DirectML).
+- [ ] **Průvodce prvním spuštěním** v aplikaci: kde je knihovna fotek na disku, jak pojmenovávat
+      fotky a složky akcí apod.
+- [ ] **Aktualizace v aplikaci** i pro takhle nainstalovanou verzi (dnes jde přes git).
 
 ## Nápady na později (volitelné, zatím nikdo nechtěl)
 
