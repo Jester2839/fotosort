@@ -9,8 +9,12 @@ v Lightroomu) nikdy nepřepíšeme a undo maže jen to naše.
 
 from __future__ import annotations
 
+import io
 import os
+import re
+import xml.etree.ElementTree as ET
 from pathlib import Path
+from typing import Callable
 from xml.sax.saxutils import escape
 
 from .config import RAW_EXTS
@@ -20,6 +24,10 @@ _XMP_HEADER = b"http://ns.adobe.com/xap/1.0/\x00"
 _MARK_BYTES = f'x:xmptk="{MARK}"'.encode()
 
 Keyword = tuple[str, ...]  # hierarchie, např. ("Fotosort", "Obsah", "Lidi")
+
+_RATING = re.compile(rb'xmp:Rating(?:="|>)(-?\d)')
+_NS = {"rdf": "http://www.w3.org/1999/02/22-rdf-syntax-ns#", "dc": "http://purl.org/dc/elements/1.1/",
+       "lr": "http://ns.adobe.com/lightroom/1.0/"}
 
 
 def packet(rating: int, keywords: list[Keyword]) -> str:
@@ -59,6 +67,93 @@ def write(files: list[Path], rating: int, keywords: list[Keyword]) -> Path | Non
         os.replace(tmp, dst)
         return dst
     return dst if _jpeg_set(dst, data.encode("utf-8")) else None
+
+
+def rating(files: list[Path]) -> int:
+    """Hvězdičky z XMP (sidecar k RAW, jinak vložené v JPG); 0 = bez XMP nebo bez hodnocení."""
+    try:
+        with target(files).open("rb") as fh:
+            m = _RATING.search(fh.read(1 << 18))  # XMP je v JPG na začátku, sidecar je malý
+    except OSError:
+        return 0
+    return max(0, int(m.group(1))) if m else 0
+
+
+def has_text(files: list[Path], text: str) -> bool:
+    """Rychlý test, jestli XMP fotky obsahuje text (bez parsování)."""
+    try:
+        with target(files).open("rb") as fh:
+            return text.encode() in fh.read(1 << 18)
+    except OSError:
+        return False
+
+
+def edit_keywords(files: list[Path], add: list[Keyword], drop: Callable[[str], bool]) -> Path | None:
+    """Přidá klíčová slova do existujícího XMP (i cizího, z Lightroomu) a ubere ta, kde drop(hierarchie) platí.
+
+    Všechno ostatní v XMP (hodnocení, úpravy, cizí klíčová slova) zůstane. Hierarchie se porovnává
+    jako "A|B|C". Vrací cestu, nebo None, když fotka XMP nemá (nic se nezapíše).
+    """
+    dst = target(files)
+    if dst.suffix.lower() == ".xmp":
+        if not dst.exists():
+            return None
+        old = dst.read_bytes()
+    else:
+        data = dst.read_bytes()
+        found = _find_xmp(data)
+        if not found:
+            return None
+        old = data[found[0] + 4 + len(_XMP_HEADER):found[1]]
+    new = _edit_packet(old, add, drop)
+    if new is None:
+        return dst  # nic se nemění
+    if dst.suffix.lower() == ".xmp":
+        tmp = dst.with_name(dst.name + ".part")
+        tmp.write_bytes(new)
+        os.replace(tmp, dst)
+    else:
+        _jpeg_set(dst, new, force=True)
+    return dst
+
+
+def _edit_packet(packet: bytes, add: list[Keyword], drop: Callable[[str], bool]) -> bytes | None:
+    """Upravený XMP packet, nebo None, když už je ve správném stavu."""
+    for _, (prefix, uri) in ET.iterparse(io.BytesIO(packet), events=("start-ns",)):
+        if prefix and not re.fullmatch(r"ns\d+", prefix):
+            ET.register_namespace(prefix, uri)  # jinak by ElementTree prefixy přejmenoval na ns0…
+    root = ET.fromstring(packet)
+    descs = root.findall(".//rdf:Description", _NS)
+    if not descs:
+        raise ValueError("XMP bez rdf:Description")
+    rdf, dc, lr = (f"{{{_NS[k]}}}" for k in ("rdf", "dc", "lr"))
+
+    def bag(prop: str) -> ET.Element:
+        for d in descs:
+            el = d.find(f"{prop}/{rdf}Bag")
+            if el is not None:
+                return el
+        return ET.SubElement(ET.SubElement(descs[0], prop), f"{rdf}Bag")
+
+    hier, flat = bag(f"{lr}hierarchicalSubject"), bag(f"{dc}subject")
+    old_h, old_f = [li.text or "" for li in hier], [li.text or "" for li in flat]
+    want = ["|".join(k) for k in add]
+    new_h = [h for h in old_h if not drop(h)]
+    new_h += [w for w in want if w not in new_h]
+    # i rodiče ("Podobné"), které LR dává do dc:subject, pokud je už nic jiného nepoužívá
+    parts = lambda hs: {p for h in hs for p in h.split("|")}  # noqa: E731
+    gone = parts(h for h in old_h if drop(h)) - parts(new_h)
+    new_f = [f for f in old_f if f not in gone]
+    new_f += [k[-1] for k in add if k[-1] not in new_f]
+    if new_h == old_h and new_f == old_f:
+        return None
+    for el, items in ((hier, new_h), (flat, new_f)):
+        for li in list(el):
+            el.remove(li)
+        for text in items:
+            ET.SubElement(el, f"{rdf}li").text = text
+    body = ET.tostring(root, encoding="unicode")
+    return ('<?xpacket begin="\ufeff" id="W5M0MpCehiHzreSzNTczkc9d"?>\n' + body + '\n<?xpacket end="w"?>').encode("utf-8")
 
 
 def remove(path: Path) -> bool:
@@ -104,11 +199,11 @@ def _find_xmp(data: bytes):
     return None
 
 
-def _jpeg_set(path: Path, xmp: bytes | None) -> bool:
-    """Vloží/nahradí náš XMP segment (xmp=None ho odstraní). Zachová čas změny souboru."""
+def _jpeg_set(path: Path, xmp: bytes | None, force: bool = False) -> bool:
+    """Vloží/nahradí náš XMP segment (xmp=None ho odstraní; force = i cizí). Zachová čas změny souboru."""
     data = path.read_bytes()
     found = _find_xmp(data)
-    if found and not found[2]:
+    if found and not found[2] and not force:
         return False  # cizí XMP
     if found:
         data = data[:found[0]] + data[found[1]:]

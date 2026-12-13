@@ -95,6 +95,20 @@ Prahy, procenta a kategorie jsou v `config.py`.
 Importuj až **po** třídění – XMP se čte při importu. Vlaječky a barevné štítky Fotosort nepoužívá,
 zůstávají ti na vlastní výběr.
 
+### Podobné záběry v 5 ★ výběru
+
+Když v Lightroomu skončí v 5 ★ víc skoro stejných fotek:
+
+1. V Lightroomu označ fotky akce a ulož metadata do souborů (**Ctrl+S**).
+2. Ve Fotosortu v Knihovně u akce `⋯` › **Podobné záběry v 5 ★…**. Fotky se seskupí podle CLIP
+   podobnosti a času, v každé skupině je navržená 1–2 nejlepší (ostrost, oči, tvůj vkus).
+   Návrh uprav klávesami **R** (nechat) / **X** (zvaž vyřazení) a dej **Zapsat do XMP**.
+3. V Lightroomu označ fotky akce › Metadata › **Read Metadata from Files** a filtruj podle
+   klíčových slov `Fotosort › Podobné › 01…` a `Fotosort › Navrženo vyřadit`.
+
+Nic se nepřesouvá, nemaže a hvězdičky zůstanou. Do XMP od Lightroomu se jen přidají
+(a při dalším spuštění vymění) tahle klíčová slova. Prahy jsou v `config.py` (`SIMILAR_…`).
+
 ### Instalace AI (jednou)
 
 ```

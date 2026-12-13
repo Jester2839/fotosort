@@ -18,7 +18,7 @@ from pathlib import Path
 
 import webview
 
-from .. import cards, cull, models, pipeline, review, train, updater
+from .. import cards, cull, models, pipeline, review, similar, train, updater
 from .. import config as C
 from ..grouping import shooting_days, split_by_cuts, suggest_cuts
 from ..importer import Event, ImportAborted, check_free_space, library_index, run_import, split_new, total_bytes
@@ -203,6 +203,20 @@ class Api:
         except (OSError, ValueError):
             return {"error": "Výsledek třídění se nenašel (složka je roztříděná starší verzí, nebo už ne)."}
         return {"results": [summary]}
+
+    # --- podobné záběry v 5★ výběru ---------------------------------------------------------
+
+    def start_similar(self, folder: str) -> dict:
+        path = cull.event_folder(Path(folder))
+        if not path.is_dir():
+            return {"error": f"Složka neexistuje: {folder}"}
+        return self._start(lambda p: self._emit(type="done", similar=similar.plan(p, _Reporter(self))), path)
+
+    def write_similar(self, folder: str, picks: list) -> dict:
+        try:
+            return similar.write(Path(folder), picks)
+        except OSError as exc:
+            return {"error": f"Zápis do XMP selhal: {exc}"}
 
     # --- kontrola výsledku -------------------------------------------------------------------
 

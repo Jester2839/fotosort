@@ -32,7 +32,6 @@ from . import lrcat, xmp
 from .media import Shot, collect_photos
 
 _DSC = re.compile(r"_?DSC\d+")
-_RATING = re.compile(rb'xmp:Rating(?:="|>)(\d)')
 LAMBDAS = (1e-4, 1e-3, 1e-2)  # síla regularizace; vybere se křížovou validací
 MIN_EVENTS, MIN_POSITIVES = 3, 20
 MIN_GAIN = 0.02  # o kolik musí AUC porazit LAION; menší rozdíl je šum
@@ -109,15 +108,6 @@ def _token(name: str) -> str | None:
     return m.group() if m else None
 
 
-def _xmp_rating(shot: Shot) -> int:
-    try:
-        with xmp.target(shot.files).open("rb") as fh:
-            m = _RATING.search(fh.read(1 << 18))  # XMP je v JPG na začátku, sidecar je malý
-    except OSError:
-        return 0
-    return int(m.group(1)) if m else 0
-
-
 def _restored_stems(folder: Path) -> set[str]:
     """Fotky, které AI vyřadila a uživatel je při kontrole vrátil (_ke_smazani/_vraceno.csv)."""
     try:
@@ -176,7 +166,7 @@ def label_event(folder: Path, catalog: dict[str, tuple[int, bool]] | None = None
         in_cat = [catalog[k] for k in map(lrcat.key, s.files) if k in catalog] if catalog else []
         if in_cat:  # katalog je novější než neuložené XMP
             return any((stars and r >= stars) or (crit["flag"] and f) for r, f in in_cat)
-        return bool(stars) and _xmp_rating(s) >= stars
+        return bool(stars) and xmp.rating(s.files) >= stars
 
     def by_ai(s: Shot) -> bool:
         parts = [p.lower() for p in s.files[0].parent.relative_to(folder).parts]

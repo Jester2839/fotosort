@@ -66,6 +66,7 @@ window.fs = {
     else if (e.type === "progress") { j.stage = e.stage; j.done = e.done; j.total = e.total; j.name = e.name; }
     else if (e.type === "log") { j.log.push(e); }
     else if (e.type === "done") { S.results = e; S.job = null;
+      if (e.similar) { if (e.similar.error) { toast(e.similar.error); goHome(); } else openSimilar(e.similar); return; }
       if (e.train) { S.init.model = e.model; S.init.models = e.models; go("trained"); } else { S.scan = null; go("done"); } return; }
     else if (e.type === "cancelled") { S.job = null; toast("Zrušeno. Nic se nepřesunulo; už zkopírované soubory zůstaly."); goHome(); return; }
     else if (e.type === "error") { j.error = e.msg; }
@@ -287,6 +288,7 @@ function openMenu(btn) {
   m.innerHTML = `<button role="menuitem" data-act="open" data-path="${p}">Otevřít ve Průzkumníku</button>
     ${btn.dataset.delete ? `<button role="menuitem" data-act="open" data-path="${p}\\_ke_smazani">Otevřít _ke_smazani</button>` : ""}
     ${btn.dataset.summary && S.screen !== "done" ? `<button role="menuitem" data-act="results" data-path="${p}">Souhrn třídění</button>` : ""}
+    <button role="menuitem" data-act="similar" data-path="${p}">Podobné záběry v 5 ★…</button>
     ${btn.dataset.culled ? `<button role="menuitem" data-act="undo" data-path="${p}">Vrátit třídění…</button>` : ""}`;
   document.body.append(m);
   m.style.top = `${r.bottom + window.scrollY + 4}px`;
@@ -542,14 +544,14 @@ function beginJob(kind, folders) {
 function renderProgress() {
   const j = S.job; if (!j) { goHome(); return; }
   topbar();
-  const order = j.kind === "train" ? ["train", "fit"]
+  const order = j.kind === "train" ? ["train", "fit"] : j.kind === "similar" ? ["analyze", "ai"]
               : j.kind === "import" && S.opts.sort ? ["copy", "analyze", "ai", "apply"]
               : j.kind === "import" ? ["copy"] : ["analyze", "ai", "apply"];
-  const steps = j.kind === "train" ? order : order.filter((s) => s !== "ai" || (S.opts.ai && S.init.ai));
+  const steps = j.kind === "train" || j.kind === "similar" ? order : order.filter((s) => s !== "ai" || (S.opts.ai && S.init.ai));
   const cur = steps.indexOf(j.stage), pct = jobPct(j);
   const amount = j.stage === "copy" ? `${size(j.done)} z ${size(j.total)}` : j.total ? `${n(j.done)} z ${n(j.total)}` : "";
   const multi = j.events > 1 && j.stage !== "copy" ? ` · akce ${j.eventIndex} z ${j.events}` : "";
-  const title = { import: "Import a třídění", train: "Trénink osobního modelu" }[j.kind] || "Třídění";
+  const title = { import: "Import a třídění", train: "Trénink osobního modelu", similar: "Podobné záběry v 5 ★" }[j.kind] || "Třídění";
   $("#screen").innerHTML = `<main style="max-width:920px">
     <header class="stack" style="gap:4px"><span class="hint">${esc(title)}${esc(j.folder ? ` · ${j.folder}` : "")}${esc(multi)}</span></header>
     ${j.error ? `<div class="notice bad" role="alert"><div class="t"><b style="font-weight:600">Úloha skončila chybou</b><span>${esc(j.error)}</span></div>
@@ -566,7 +568,7 @@ function renderProgress() {
         <div class="log" aria-live="polite">${j.log.length ? j.log.map((l) => `<span class="${l.level === "warn" ? "warn" : ""}">${esc(l.msg)}</span>`).join("") : "<span>Zatím nic.</span>"}</div></section>
     </div>
     ${j.error ? "" : `<div class="row"><button class="btn danger" data-act="cancel">Zrušit</button>
-      <span class="hint">${j.kind === "train" ? "Zrušení nic nezmění. Už spočítané embeddingy zůstanou v cache." : "Zrušení nic nepřesune. Při importu zůstanou už zkopírované soubory a příště se přeskočí."}
+      <span class="hint">${j.kind === "train" || j.kind === "similar" ? "Zrušení nic nezmění. Už spočítané embeddingy zůstanou v cache." : "Zrušení nic nepřesune. Při importu zůstanou už zkopírované soubory a příště se přeskočí."}
         Mezitím můžeš procházet knihovnu, průběh je vidět nahoře.</span></div>`}
   </main>`;
 }
@@ -663,12 +665,20 @@ const GROUPS = { serie: "Série", neostre: "Neostré", zavrene_oci: "Zavřené o
 const REJECTED = ["serie", "neostre", "zavrene_oci", "slabe", "expozice", "chyba", "rucne"];
 const BGS = { dark: ["Tmavé", "#202020"], gray: ["Šedé 18 %", "#777777"], black: ["Černé", "#000000"] };
 const RV_PREFS = JSON.parse(localStorage.getItem("fotosort.review") || "{}");
-const isRejected = (p) => REJECTED.includes(p.group);
+// Režim „Podobné záběry“ (S.rv.sim) používá stejnou obrazovku: „vyřazená“ = navržená k vyřazení, nic se nepřesouvá.
+const isSim = () => !!S.rv?.sim;
+const isRejected = (p) => (isSim() ? !p.keep : REJECTED.includes(p.group));
 // Série ukazuje i ponechané a vrácené snímky, aby šly porovnat vedle sebe (a v lupě 1:1 šipkami).
-const inGroup = (p, g) => (g === "rejected" ? isRejected(p) : g === "serie" ? p.group === g || p.was === g || p.series_keeper : p.group === g);
-const why = (p) => (p.group === "restored" ? `vráceno · ${GROUPS[p.was] || ""}` : !isRejected(p) && p.series_keeper ? "ponecháno ze série" : GROUPS[p.group]);
+const inGroup = (p, g) => (isSim() ? g === "all" || p.group === g
+  : g === "rejected" ? isRejected(p) : g === "serie" ? p.group === g || p.was === g || p.series_keeper : p.group === g);
+const why = (p) => (isSim() ? `${p.group} · ${p.keep ? "nechat" : "zvaž vyřazení"}` : p.group === "restored" ? `vráceno · ${GROUPS[p.was] || ""}` : !isRejected(p) && p.series_keeper ? "ponecháno ze série" : GROUPS[p.group]);
+
+function rvCaches(folder) {  // náhledy jsou podle názvu (DSC…); jiná akce může mít stejné názvy
+  if (S.rv?.folder !== folder) { thumbs.clear(); bigs.clear(); fulls.clear(); }
+}
 
 async function openReview(folder) {
+  rvCaches(folder);
   S.rv = { folder, name: "", photos: null, group: "rejected", sel: new Set(), anchor: null, focus: null,
            size: RV_PREFS.size || 180, bg: RV_PREFS.bg || "dark", loupe: false, history: [], failed: "" };
   go("review");
@@ -679,6 +689,23 @@ async function openReview(folder) {
   if (!rvList().length) S.rv.group = (r.photos[0] || {}).group || "rejected";
   rvSelect(rvList()[0]?.name);
   render();
+}
+
+function openSimilar(r) {
+  rvCaches(r.folder);
+  S.rv = { sim: true, folder: r.folder, name: r.name, photos: r.photos, group: "all", sel: new Set(), anchor: null, focus: null,
+           size: RV_PREFS.size || 180, bg: RV_PREFS.bg || "dark", loupe: false, history: [], failed: "",
+           total: r.total, groups: r.groups, written: false };
+  rvSelect(rvList()[0]?.name);
+  go("review");
+}
+
+async function writeSimilar() {
+  const v = S.rv, r = await call("write_similar", v.folder, v.photos.map((p) => [p.id, p.group, p.keep]));
+  if (!r) return;
+  v.written = true; rvRerender();
+  if (r.failed.length) toast(`${n(r.failed.length)} fotek se nepodařilo zapsat: ${r.failed.slice(0, 3).join(", ")}`);
+  else toast(`Zapsáno do XMP u ${n(r.written)} fotek. V Lightroomu dej Read Metadata from Files.`, true);
 }
 
 const rvList = () => S.rv.photos.filter((p) => inGroup(p, S.rv.group));
@@ -700,7 +727,12 @@ function renderReview() {
   const v = S.rv;
   const title = v.name ? eventInfo({ name: v.name, path: v.folder }).title : "Kontrola akce";
   const rejected = v.photos ? v.photos.filter(isRejected).length : 0;
-  const head = `<div class="subbar"><button class="icon-btn" data-act="home" aria-label="Zpět do knihovny">${ICON.back}</button>
+  const head = v.sim ? `<div class="subbar"><button class="icon-btn" data-act="home" aria-label="Zpět do knihovny">${ICON.back}</button>
+      <h1>${esc(title)}</h1><span class="hint num">Podobné záběry · ${n(v.total)} fotek s 5 ★ · ${n(v.groups)} ${plural(v.groups, "skupina", "skupiny", "skupin")} · ${n(rejected)} navrženo vyřadit</span>
+      <span class="grow"></span>
+      ${S.init.lightroom ? '<button class="btn" data-act="lightroom">Lightroom</button>' : ""}
+      <button class="btn ${v.written ? "" : "primary"}" data-act="sim-write">${v.written ? `${ICON.check} Zapsáno do XMP` : "Zapsat do XMP"}</button></div>`
+    : `<div class="subbar"><button class="icon-btn" data-act="home" aria-label="Zpět do knihovny">${ICON.back}</button>
       <h1>${esc(title)}</h1><span class="hint num">${v.photos ? `${n(v.photos.length)} fotek · ${n(rejected)} vyřazených` : ""}</span>
       <span class="grow"></span>
       ${v.hasSummary ? `<button class="btn" data-act="rv-reviewed" aria-pressed="${!!v.reviewed}" title="${v.reviewed ? "Kliknutím zase označíš ke kontrole" : "Knihovna u akce přestane hlásit vyřazené ke kontrole"}">${v.reviewed ? `${ICON.check} Zkontrolováno` : "Označit jako zkontrolované"}</button>` : ""}
@@ -723,7 +755,7 @@ function renderReview() {
     </div>
     <footer class="keys">
       <span><kbd>←</kbd><kbd>→</kbd><kbd>↑</kbd><kbd>↓</kbd> procházet</span><span><kbd>Mezerník</kbd> lupa</span>
-      <span><kbd>R</kbd> vrátit do výběru</span><span><kbd>X</kbd> vyřadit</span><span><kbd>Shift</kbd>+klik víc fotek</span><span><kbd>Ctrl</kbd>+<kbd>Z</kbd> zpět</span>
+      ${v.sim ? "<span><kbd>R</kbd> nechat</span><span><kbd>X</kbd> zvaž vyřazení</span>" : "<span><kbd>R</kbd> vrátit do výběru</span><span><kbd>X</kbd> vyřadit</span>"}<span><kbd>Shift</kbd>+klik víc fotek</span><span><kbd>Ctrl</kbd>+<kbd>Z</kbd> zpět</span>
       <span class="grow"></span>
       <span class="tabs" role="radiogroup" aria-label="Pozadí náhledů">${Object.entries(BGS).map(([k, [l]]) =>
         `<button role="radio" aria-checked="${v.bg === k}" aria-selected="${v.bg === k}" data-act="rv-bg" data-bg="${k}">${l}</button>`).join("")}</span>
@@ -733,6 +765,7 @@ function renderReview() {
 }
 
 function rvGroups() {
+  if (isSim()) { simGroups(); return; }
   const v = S.rv, c = (g) => v.photos.filter((p) => inGroup(p, g) && (!REJECTED.includes(g) || isRejected(p))).length;
   const item = (g, label, sub = false) => {
     const k = c(g);
@@ -746,11 +779,22 @@ function rvGroups() {
     ${kept.length ? `<h2>Ve výběru</h2>${kept.map((g) => item(g, GROUPS[g])).join("")}` : ""}`;
 }
 
+function simGroups() {
+  const v = S.rv, ids = [...new Set(v.photos.map((p) => p.group))];
+  const item = (g, label) => `<button data-act="rv-group" data-g="${g}" ${v.group === g ? 'aria-current="true"' : ""}>
+      <span>${esc(label)}</span><span class="num">${n(v.photos.filter((p) => inGroup(p, g)).length)}</span></button>`;
+  $("#rv-groups").innerHTML = `<h2>Skupiny</h2>${v.photos.length ? item("all", "Všechny skupiny") : ""}${ids.map((g) => item(g, `Skupina ${g}`)).join("")}
+    <p class="hint" style="padding:16px 8px 0">Po zápisu v Lightroomu označ fotky akce › Metadata › <b>Read Metadata from Files</b>,
+      pak filtruj podle klíčových slov Fotosort › Podobné a Navrženo vyřadit. Hvězdičky zůstanou, nic se nemaže.</p>`;
+}
+
 function rvGrid() {
   const v = S.rv, list = rvList(), grid = $("#rv-grid");
   if (!list.length) {
     grid.removeAttribute("role");
-    grid.innerHTML = `<div class="empty" style="grid-column:1/-1"><b>${v.group === "restored" ? "Zatím nic nevráceno" : "Tady nic není"}</b>
+    grid.innerHTML = isSim() ? `<div class="empty" style="grid-column:1/-1"><b>Žádné podobné záběry</b>
+      <p>Všech ${n(v.total)} fotek s 5 ★ je dost odlišných. Zápisem do XMP se jen uklidí značky z minulého spuštění.</p></div>`
+      : `<div class="empty" style="grid-column:1/-1"><b>${v.group === "restored" ? "Zatím nic nevráceno" : "Tady nic není"}</b>
       <p>${v.group === "restored" ? "Fotky, které vrátíš z vyřazených (R), se objeví tady i v _vyber." : v.group === "rejected" ? "Třídění nic nevyřadilo, všechno je ve výběru." : "V téhle skupině nejsou žádné fotky."}</p></div>`;
     return;
   }
@@ -769,6 +813,7 @@ function rvInspector() {
   const sel = [...v.sel].map(rvPhoto).filter(Boolean);
   if (!sel.length) { box.innerHTML = '<p class="hint">Vyber fotku vlevo v mřížce.</p>'; return; }
   const back = sel.filter(isRejected).length, out = sel.length - back;
+  if (isSim()) { simInspector(box, sel, back, out); return; }
   if (sel.length > 1) {
     box.innerHTML = `<h2>Vybráno ${n(sel.length)} ${plural(sel.length, "fotka", "fotky", "fotek")}</h2>
       <p class="hint">${back ? `${n(back)} z nich ${plural(back, "je vyřazená", "jsou vyřazené", "je vyřazených")}.` : "Žádná z nich není vyřazená."}</p>
@@ -800,6 +845,24 @@ function rvInspector() {
     if (!r.src) return; thumbs.set(keeper.name, r.src);
     const ph = box.querySelector(".pair .ph"); if (ph) ph.innerHTML = `<img alt="" src="${r.src}">`;
   }).catch(() => {});
+}
+
+function simInspector(box, sel, drop, keep) {
+  const p = sel[0], one = sel.length === 1;
+  const buttons = `${drop ? `<button class="btn ${one ? "primary" : ""} big" data-act="rv-restore">Nechat${one ? "" : ` ${n(drop)}`} <kbd class="${one ? "on-light" : ""}">R</kbd></button>` : ""}
+    ${keep ? `<button class="btn big" data-act="rv-reject">Zvaž vyřazení${one ? "" : ` ${n(keep)}`} <kbd>X</kbd></button>` : ""}`;
+  if (!one) {
+    box.innerHTML = `<h2>Vybráno ${n(sel.length)} ${plural(sel.length, "fotka", "fotky", "fotek")}</h2>
+      <p class="hint">${n(keep)} nechat · ${n(drop)} zvážit vyřazení</p><span class="grow"></span>${buttons}`;
+    return;
+  }
+  box.innerHTML = `<div class="ph big" id="rv-big">${bigSrc(p) ? `<img alt="${esc(p.name)}" src="${bigSrc(p)}">` : ""}</div>
+    <div class="stack" style="gap:4px"><b class="mono" style="font-size:14px">${esc(p.name)}</b>
+      <span class="${p.keep ? "st-good" : "st-bad"}">Skupina ${esc(p.group)} · ${p.keep ? "nechat" : "zvaž vyřazení"}</span>
+      ${p.note ? `<span class="hint">${esc(p.note)}</span>` : ""}</div>
+    <div class="stack" style="gap:2px"><span class="hint">Soubory</span>${p.files.map((f) => `<span class="mono" style="font-size:12px;color:var(--body)">${esc(f)}</span>`).join("")}</div>
+    <span class="grow"></span>${buttons}`;
+  loadBig(p);
 }
 
 // --- náhledy ---
@@ -861,7 +924,7 @@ function renderLoupe() {
     <div class="loupe-stage">${body}</div>
     <div class="loupe-bar"><span class="mono">${esc(p.name)}</span><span class="${isRejected(p) ? "st-bad" : ""}">${esc(why(p))}</span>
       ${p.note ? `<span class="hint">${esc(p.note)}</span>` : ""}<span class="grow"></span>
-      <span class="hint">${z ? "1:1 · táhnutím posuneš · " : ""}klik nebo <kbd>Z</kbd> ${z ? "celá fotka" : "1:1"} · <kbd>←</kbd><kbd>→</kbd> další · <kbd>R</kbd> vrátit · <kbd>X</kbd> vyřadit · <kbd>Mezerník</kbd> zavřít</span></div></div>`;
+      <span class="hint">${z ? "1:1 · táhnutím posuneš · " : ""}klik nebo <kbd>Z</kbd> ${z ? "celá fotka" : "1:1"} · <kbd>←</kbd><kbd>→</kbd> další · <kbd>R</kbd> ${isSim() ? "nechat" : "vrátit"} · <kbd>X</kbd> ${isSim() ? "zvaž vyřazení" : "vyřadit"} · <kbd>Mezerník</kbd> zavřít</span></div></div>`;
   if (!z) {  // u JPG je plné rozlišení levné: načte se dopředu, aby přiblížení mělo přesné měřítko
     loadBig(p); if (p.files.some((f) => /\.jpe?g$/i.test(f))) loadFull(p); return;
   }
@@ -1016,6 +1079,11 @@ function rvColumns() {
 // Přesune fotky mezi vyřazenými a výběrem (restore ↔ reject) a zapamatuje krok pro Ctrl+Z.
 // Stav se pak načte znovu z disku, ať skupiny i série sedí přesně (čtení složek je rychlé).
 async function rvApply(items, record = true) {
+  if (isSim()) {  // jen návrh v paměti; na disk až „Zapsat do XMP“
+    items.forEach((p) => { p.keep = !p.keep; });
+    if (record) S.rv.history.push(items.map((p) => p.name));
+    S.rv.written = false; rvRerender(); return;
+  }
   const v = S.rv, before = rvList().map((p) => p.name), done = [];
   for (const p of items) {
     const r = await call(isRejected(p) ? "restore" : "reject", v.folder, p.id);
@@ -1112,6 +1180,23 @@ function culledDialog(st) {
       <button class="btn primary" data-act="review" data-path="${esc(st.path)}">Zkontrolovat</button></div></div>`);
 }
 
+function similarDialog(folder) {
+  modal(`<div class="dialog" role="dialog" aria-modal="true" aria-labelledby="dlg-t">
+    <h2 id="dlg-t">Podobné záběry v 5 ★</h2><p class="mono" style="overflow-wrap:anywhere">${esc(folder)}</p>
+    <p>Fotky s 5 ★ seskupím podle podobnosti a času. V každé skupině navrhnu, které nechat a které zvážit vyřadit; návrh pak klávesami upravíš a zapíšeš do XMP jako klíčová slova. Nic se nepřesouvá ani nemaže a hvězdičky zůstanou.</p>
+    <div class="notice warn"><div class="t"><span>Nejdřív v Lightroomu označ fotky akce a ulož metadata do souborů (<b>Ctrl+S</b>). Hvězdičky čtu z XMP a Read Metadata from Files by jinak přepsal neuložené úpravy.</span></div></div>
+    <div class="row"><button class="btn" data-act="close-modal">Zrušit</button><button class="btn primary" data-act="run-similar" data-path="${esc(folder)}">Najít podobné</button></div></div>`);
+}
+
+function leaveSimilarDialog() {
+  modal(`<div class="dialog" role="alertdialog" aria-modal="true" aria-labelledby="dlg-t" aria-describedby="dlg-d">
+    <h2 id="dlg-t">Odejít bez zápisu?</h2>
+    <p id="dlg-d">Návrh podobných záběrů ještě není zapsaný do XMP. Když odejdeš, Lightroom ho neuvidí a příště se bude počítat znovu.</p>
+    <div class="row"><button class="btn" data-act="close-modal">Zůstat</button>
+      <button class="btn" data-act="leave-similar">Odejít</button>
+      <button class="btn primary" data-act="sim-write-leave">Zapsat a odejít</button></div></div>`);
+}
+
 function undoDialog(folder) {
   modal(`<div class="dialog" role="alertdialog" aria-modal="true" aria-labelledby="dlg-t" aria-describedby="dlg-d">
     <h2 id="dlg-t">Vrátit třídění?</h2><p class="mono" style="overflow-wrap:anywhere">${esc(folder)}</p>
@@ -1124,9 +1209,15 @@ function undoDialog(folder) {
 
 async function act(name, el, e = {}) {
   switch (name) {
-    case "home": goHome(); break;
+    case "home": if (S.screen === "review" && isSim() && !S.rv.written) leaveSimilarDialog(); else goHome(); break;
+    case "leave-similar": modal(""); goHome(); break;
+    case "sim-write": writeSimilar(); break;
+    case "sim-write-leave": modal(""); await writeSimilar(); if (S.rv.written) goHome(); break;
+    case "similar": similarDialog(el.dataset.path); break;
+    case "run-similar": { const r = await call("start_similar", el.dataset.path); if (r) { modal(""); beginJob("similar", 1); } break; }
     case "mod": {
       const m = el.dataset.mod;
+      if (S.screen === "review" && isSim() && !S.rv.written) { leaveSimilarDialog(); break; }
       if (m === "library") goHome();
       else if (m === "models") go("models");
       else if (!S.scan && !S.scanCard && S.init.cards.length) startImport(S.init.cards[0].path);
