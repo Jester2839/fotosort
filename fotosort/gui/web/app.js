@@ -33,6 +33,7 @@ const S = {
   init: null, screen: "library", filter: "all", query: "",
   libView: localStorage.getItem("fotosort.libView") === "list" ? "list" : "grid",  // karty s mozaikou / seznam
   libLimit: +localStorage.getItem("fotosort.libLimit") || 0,  // posledních N akcí, 0 = všechny
+  libSort: localStorage.getItem("fotosort.libSort") || "desc",  // desc / asc = datum focení, edit = poslední úprava
   scan: null, scanCard: "", scanError: "", cuts: new Set(), names: [], preview: null,
   opts: { sort: true, ai: true, categories: false, strictness: 2 },
   job: null, results: null, update: null, updating: false,
@@ -112,6 +113,8 @@ function eventInfo(r) {
     ...r, state,
     title: m ? m[4].replace(/_/g, " ") : r.name,
     date: m ? `${+m[3]}. ${+m[2]}. ${m[1]}` : "",
+    shot: m ? `${m[1]}-${m[2]}-${m[3]}` : "",  // akce bez data v názvu se řadí podle úpravy, na konec
+    year: m ? m[1] : r.path.split(/[\\/]/).slice(-2)[0],
     short: r.path.split(/[\\/]/).slice(-2).join("\\"),
     status: state === "review" ? `● Zkontroluj ${n(s.delete)} vyřazených` : state === "ok" ? (s?.reviewed || r.edited ? "✓ Zkontrolováno" : "Roztříděno") : "○ Neroztříděno",
   };
@@ -123,11 +126,11 @@ function renderLibrary() {
   const all = S.init.recent.map(eventInfo);
   const count = (f) => all.filter((r) => f === "all" || r.state === f).length;
   const grid = S.libView === "grid";
-  const cardHtml = grid ? "" : cards.map((c) => `<div class="notice card" role="status">${ICON.card}
-      <div class="t"><b style="font-weight:400">Karta ${esc(c.label)}</b><span>Fotky se zkopírují do knihovny, karta zůstane beze změny.</span></div>
+  const cardHtml = cards.map((c) => `<div class="notice card" role="status">${ICON.card}
+      <div class="t"><b style="font-weight:600">Karta ${esc(c.label)} je vložená</b><span>Fotky se zkopírují do knihovny, karta zůstane beze změny.</span></div>
       <button class="btn primary" data-act="import" data-card="${esc(c.path)}">Importovat</button></div>`).join("");
   const tabs = [["all", "Vše"], ["review", "Ke kontrole"], ["none", "Neroztříděné"]].map(([f, label]) =>
-    `<button role="tab" aria-selected="${S.filter === f}" data-act="filter" data-f="${f}">${label}${f === "all" ? "" : ` ${n(count(f))}`}</button>`).join("");
+    `<button role="tab" aria-selected="${S.filter === f}" data-act="filter" data-f="${f}">${label} <span class="num ${f === "review" && count(f) ? "cnt-acc" : ""}">${n(count(f))}</span></button>`).join("");
   $("#screen").innerHTML = `<main>
     ${updateHtml()}
     ${rootExists ? "" : `<div class="notice warn"><div class="t"><b style="font-weight:400">Knihovna <span class="mono">${esc(root)}</span> neexistuje</b><span>Vytvoří se při prvním importu, nebo vyber jinou.</span></div></div>`}
@@ -144,6 +147,9 @@ function renderLibrary() {
         <label>Posledních <input type="number" min="1" max="9999" step="1" inputmode="numeric" data-lib-limit
           value="${S.libLimit || ""}" placeholder="–" aria-label="Počet naposledy změněných akcí, prázdné = všechny"> akcí</label>
         <button data-act="lib-limit" data-n="0" aria-pressed="${!S.libLimit}">Vše</button></div>
+      <select class="sort" data-lib-sort aria-label="Řadit akce">
+        ${[["desc", "Nejnovější focení"], ["asc", "Nejstarší focení"], ["edit", "Poslední úprava"]].map(([v, l]) =>
+          `<option value="${v}" ${S.libSort === v ? "selected" : ""}>${l}</option>`).join("")}</select>
       <div class="seg" role="group" aria-label="Zobrazení">
         <button class="icon-btn" data-act="lib-view" data-view="grid" aria-pressed="${grid}" title="Karty s náhledy">${ICON.grid}</button>
         <button class="icon-btn" data-act="lib-view" data-view="list" aria-pressed="${!grid}" title="Seznam">${ICON.list}</button></div>
@@ -168,16 +174,15 @@ function renderRows() {
     return;
   }
   const q = S.query.trim().toLowerCase();
-  const found = all.filter((r) => (S.filter === "all" || r.state === S.filter) && (!q || r.name.toLowerCase().includes(q) || r.title.toLowerCase().includes(q)));
+  const found = sortEvents(all.filter((r) => (S.filter === "all" || r.state === S.filter) && (!q || r.name.toLowerCase().includes(q) || r.title.toLowerCase().includes(q))));
   const rows = S.libLimit && !q ? found.slice(0, S.libLimit) : found;  // hledání prohledá všechny
   const more = found.length > rows.length ? `<div class="more"><span class="hint">Zobrazeno ${n(rows.length)} z ${n(found.length)} akcí</span>
     <button class="btn" data-act="lib-limit" data-n="0">Zobrazit všechny</button></div>` : "";
   if (S.libView === "grid") {
-    const cards = S.init.cards.map((c) => `<div class="ev"><div class="mosaic import">${ICON.card.replace('width="22" height="22"', 'width="28" height="28"')}
-        <span>Karta ${esc(c.label)}</span><span class="hint">Karta zůstane beze změny.</span>
-        <button class="btn primary" data-act="import" data-card="${esc(c.path)}">Importovat</button></div>
-      <span class="hint">Vložená karta</span></div>`).join("");
-    box.innerHTML = `<div class="ev-grid">${cards}${rows.map(cardTile).join("")}</div>
+    // podle data focení po letech, poslední úprava jako jeden seznam (roky by v něm přeskakovaly)
+    const groups = S.libSort === "edit" ? [["", rows]] : [...Map.groupBy(rows, (r) => r.year)];
+    box.innerHTML = `${groups.map(([y, list]) => `${y ? `<h2 class="year">${esc(y)} <span>${n(list.length)} ${plural(list.length, "akce", "akce", "akcí")}</span></h2>` : ""}
+      <div class="ev-grid">${list.map(cardTile).join("")}</div>`).join("")}
       ${rows.length ? "" : '<p class="hint" style="padding:16px 4px">Žádná akce neodpovídá filtru.</p>'}${more}`;
     coverObserve();
     return;
@@ -211,6 +216,13 @@ function rowHtml(r) {
                  : `<button class="btn" data-act="cull" data-path="${esc(r.path)}">Roztřídit</button>`}
       <button class="icon-btn" data-act="menu" data-path="${esc(r.path)}" data-culled="${r.culled ? 1 : ""}" data-delete="${s?.delete ? 1 : ""}" data-summary="${r.results ? 1 : ""}"
         aria-label="Další akce: ${esc(r.title)}" aria-haspopup="menu">${ICON.more}</button></span></div>`;
+}
+
+function sortEvents(list) {
+  const edit = (a, b) => b.modified - a.modified;
+  if (S.libSort === "edit") return list.sort(edit);
+  const dir = S.libSort === "asc" ? 1 : -1;
+  return list.sort((a, b) => (!a.shot || !b.shot ? !a.shot - !b.shot || edit(a, b) : dir * a.shot.localeCompare(b.shot) || edit(a, b)));
 }
 
 // Karta akce: mozaika tří fotek (náhledy ze stejné cache jako Kontrola akce), klik = další krok.
@@ -352,7 +364,7 @@ function renderImport() {
       </section>
       <section aria-labelledby="akce"><h2 id="akce" style="margin-bottom:8px">${esc(eventsTitle())}</h2><div id="events"></div></section>
     </main>
-    <aside class="aside" id="import-side"></aside></div>`;
+    <aside class="aside" id="import-side" data-panel="side"></aside></div>`;
   renderEvents();
   renderImportSide();
 }
@@ -459,7 +471,7 @@ function renderModels() {
       </div>
       <p class="hint" style="max-width:640px">AUC je šance, že tvoje vybraná fotka dostane vyšší skóre než nevybraná. 0,50 je náhoda. Měří se na akcích, které model při tréninku neviděl.</p>
     </main>
-    <aside class="aside" aria-labelledby="novy">
+    <aside class="aside" aria-labelledby="novy" data-panel="side">
       <h2 id="novy" style="font-size:16px;color:var(--text)">Nový trénink</h2>
       ${trainForm(ai && !j)}
       <span class="grow"></span>
@@ -493,7 +505,7 @@ function trainForm(on) {
             <option value="5" ${c.min_rating !== 4 ? "selected" : ""}>5 ★</option></select></span></label>
       ${box("flag", "Vlajka „vybráno“ v Lightroomu")}
       ${box("restored", "Vrácená při kontrole", "AI ji vyřadila a tys ji vrátil do výběru")}
-      ${hasPositive(c) ? "" : '<span class="st-bad" role="alert">Vyber aspoň jedno, jinak se model nemá z čeho učit.</span>'}
+      ${hasPositive(c) ? "" : '<span class="hint">Zaškrtni aspoň jedno, jinak se model nemá z čeho učit.</span>'}
     </fieldset>
     <fieldset class="crit"><legend>Nevybraná fotka je</legend>
       <span>Zbytek _vyber</span>
@@ -515,7 +527,7 @@ function setCrit(t) {
     y.sort((p, q) => p - q);
     c.years = y[0] <= years[0] && y[1] >= years[years.length - 1] ? null : y;  // celé období = bez omezení
   } else c[k] = t.checked;
-  renderModels();
+  render();
   $(`[data-crit="${k}"]`)?.focus();  // překreslení by jinak vzalo fokus klávesnici
 }
 
@@ -610,7 +622,7 @@ function renderDone() {
       ${S.init.lightroom ? '<button class="btn" data-act="lightroom">Otevřít Lightroom</button>' : ""}</div>
     <div class="split" style="min-height:calc(100vh - 100px)">
       <main style="gap:24px">${sections}</main>
-      <aside class="aside"><h2>Další krok v Lightroomu Classic</h2>
+      <aside class="aside" data-panel="side"><h2>Další krok v Lightroomu Classic</h2>
         <ol class="howto">
           <li>Import › <b>Přidat</b> složku <b>_vyber</b> dané akce</li>
           <li>Filtr podle hvězdiček: ★★★ = výběr, ★ = nejisté</li>
@@ -750,9 +762,9 @@ function renderReview() {
   }
   $("#screen").innerHTML = `<div class="rv" style="--thumb:${v.size}px;--photo-bg:${BGS[v.bg][1]}">${head}
     <div class="rv-body">
-      <nav class="groups" aria-label="Skupiny" id="rv-groups"></nav>
+      <nav class="groups" aria-label="Skupiny" id="rv-groups" data-panel="groups"></nav>
       <section class="grid-wrap" id="rv-scroll" aria-label="Fotky"><div class="grid" id="rv-grid" role="listbox" aria-multiselectable="true"></div></section>
-      <aside class="inspector" id="rv-inspector" aria-label="Vybraná fotka"></aside>
+      <aside class="inspector" id="rv-inspector" aria-label="Vybraná fotka" data-panel="inspector"></aside>
     </div>
     <footer class="keys">
       <span><kbd>←</kbd><kbd>→</kbd><kbd>↑</kbd><kbd>↓</kbd> procházet</span><span><kbd>Mezerník</kbd> lupa</span>
@@ -1227,6 +1239,7 @@ async function act(name, el, e = {}) {
     }
     case "job": go("progress"); break;
     case "filter": S.filter = el.dataset.f; renderLibrary(); break;
+    case "panel-fold": panelFold(el.dataset.panelKey); break;
     case "lib-limit": S.libLimit = +el.dataset.n; localStorage.setItem("fotosort.libLimit", S.libLimit); renderLibrary();
       $('.limit [data-act="lib-limit"]')?.focus(); break;
     case "lib-view": S.libView = el.dataset.view; localStorage.setItem("fotosort.libView", S.libView); renderLibrary();
@@ -1244,7 +1257,7 @@ async function act(name, el, e = {}) {
     }
     case "cull": cullDialog(el.dataset.path); break;
     case "opts": optsDialog(); break;
-    case "cut": { const i = +el.dataset.i; S.cuts.has(i) ? S.cuts.delete(i) : S.cuts.add(i); renderImport(); refreshPreview();
+    case "cut": { const i = +el.dataset.i; S.cuts.has(i) ? S.cuts.delete(i) : S.cuts.add(i); render(); refreshPreview();
       document.querySelector(`[data-act="cut"][data-i="${i}"]`)?.focus(); break; }
     case "run-import": {
       S.opts.sort = !!el.dataset.sort;
@@ -1332,10 +1345,19 @@ document.addEventListener("dblclick", (e) => {
   if (t) { S.rv.loupe = true; renderLoupe(); }
 });
 document.addEventListener("keydown", (e) => {
+  if (e.ctrlKey && (e.key === "[" || e.key === "]")) {  // sbalit/rozbalit levý a pravý panel
+    const el = [...document.querySelectorAll("[data-panel]")].find((x) => !!PANEL[x.dataset.panel].left === (e.key === "["));
+    if (el) { e.preventDefault(); panelFold(el.dataset.panel); }
+    return;
+  }
   if (S.screen === "review" && !$("#menu")) { rvKey(e); if (e.defaultPrevented) return; }
   if (e.key !== "Escape") return;
   if ($("#menu")) closeMenu(true);
   else if ($("#modal").innerHTML) closeModal();
+});
+document.addEventListener("change", (e) => {
+  if (e.target.dataset.libSort == null) return;
+  S.libSort = e.target.value; localStorage.setItem("fotosort.libSort", S.libSort); renderRows();
 });
 document.addEventListener("input", (e) => {
   const t = e.target;
@@ -1369,6 +1391,59 @@ document.addEventListener("change", async (e) => {
 
 function render() {
   ({ library: renderLibrary, import: renderImport, models: renderModels, progress: renderProgress, done: renderDone, review: renderReview, trained: renderTrained })[S.screen]();
+  panels();
+}
+
+// --- postranní panely: šířka tažením za okraj, sbalení (Ctrl+[ levý, Ctrl+] pravý) ------------
+
+const PANEL = { groups: { w: 220, min: 160, max: 380, left: true, label: "skupiny" },
+  inspector: { w: 340, min: 260, max: 720, label: "panel fotky" }, side: { w: 320, min: 280, max: 560, label: "postranní panel" } };
+const PANELS = JSON.parse(localStorage.getItem("fotosort.panels") || "{}");  // klíč → { w, closed }
+const savePanels = () => localStorage.setItem("fotosort.panels", JSON.stringify(PANELS));
+const ICON_PANEL = (left) => svg(`<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M${left ? 9 : 15} 4v16"/>`, 16, 'stroke-width="1.8"');
+
+function panels() {
+  for (const el of document.querySelectorAll("[data-panel]:not([data-ready])")) {
+    el.dataset.ready = 1;
+    const key = el.dataset.panel, d = PANEL[key], p = (PANELS[key] ||= {});
+    el.style.width = `${p.w || d.w}px`;
+    const h = document.createElement("div");
+    h.className = `panel-handle ${d.left ? "left" : "right"}`;
+    h.setAttribute("role", "separator"); h.setAttribute("aria-orientation", "vertical"); h.tabIndex = 0;
+    h.setAttribute("aria-label", `Šířka: ${d.label}`); h.title = "Táhni pro změnu šířky · dvojklik vrátí výchozí";
+    h.innerHTML = `<button class="icon-btn fold" data-act="panel-fold" data-panel-key="${key}" aria-label="Sbalit ${d.label}">${ICON_PANEL(d.left)}</button>`;
+    const rail = document.createElement("div");
+    rail.className = `panel-rail ${d.left ? "left" : "right"}`;
+    rail.innerHTML = `<button class="icon-btn" data-act="panel-fold" data-panel-key="${key}" aria-label="Rozbalit ${d.label}" title="Rozbalit ${d.label}">${ICON_PANEL(d.left)}</button>`;
+    el.insertAdjacentElement(d.left ? "afterend" : "beforebegin", h);
+    el.insertAdjacentElement(d.left ? "beforebegin" : "afterend", rail);
+    el._handle = h; el._rail = rail;
+    panelState(el);
+    const setW = (w) => { p.w = Math.round(Math.max(d.min, Math.min(d.max, w))); el.style.width = `${p.w}px`; h.setAttribute("aria-valuenow", p.w); };
+    h.setAttribute("aria-valuemin", d.min); h.setAttribute("aria-valuemax", d.max); h.setAttribute("aria-valuenow", p.w || d.w);
+    h.addEventListener("pointerdown", (e) => {
+      if (e.button !== 0 || e.target.closest(".fold")) return;
+      const x0 = e.clientX, w0 = el.getBoundingClientRect().width;
+      h.setPointerCapture(e.pointerId); h.classList.add("drag"); document.body.classList.add("resizing");
+      const move = (m) => setW(w0 + (d.left ? 1 : -1) * (m.clientX - x0));
+      const up = () => { h.removeEventListener("pointermove", move); h.classList.remove("drag"); document.body.classList.remove("resizing"); savePanels(); };
+      h.addEventListener("pointermove", move); h.addEventListener("pointerup", up, { once: true }); h.addEventListener("pointercancel", up, { once: true });
+    });
+    h.addEventListener("dblclick", (e) => { if (!e.target.closest(".fold")) { delete p.w; setW(d.w); delete p.w; savePanels(); } });
+    h.addEventListener("keydown", (e) => {
+      const k = { ArrowLeft: -16, ArrowRight: 16 }[e.key]; if (!k) return;
+      e.preventDefault(); e.stopPropagation(); setW((p.w || d.w) + (d.left ? k : -k)); savePanels();
+    });
+  }
+}
+function panelState(el) {
+  const closed = !!PANELS[el.dataset.panel]?.closed;
+  el.hidden = closed; el._handle.hidden = closed; el._rail.hidden = !closed;
+}
+function panelFold(key) {
+  const el = document.querySelector(`[data-panel="${key}"]`); if (!el) return;
+  const p = (PANELS[key] ||= {}); p.closed = !p.closed; savePanels(); panelState(el);
+  (p.closed ? el._rail : el._handle).querySelector("button").focus();
 }
 
 // Karta se může připojit kdykoli – v knihovně a v prázdném importu se každé 3 s podíváme.
