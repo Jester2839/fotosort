@@ -1,5 +1,17 @@
 # Návrh nového vzhledu (roadmapa bod 7)
 
+**Verze 3 (14. 12. 2026), profesionálnější vzhled a UX:** mockup https://claude.ai/artifact/NmsPwss5UKoFs9dovngDGF
+(Knihovna, Kontrola akce, Import, Modely, průvodce prvním spuštěním, ovládací prvky a stavy). Mění proti v2:
+- Jediný akcent je oranžová z loga `#e8a33a` s významem „zapnuto / běží / čeká na tebe“: zaškrtnuté prvky,
+  průběh úlohy, Ke kontrole. Hlavní tlačítko zůstává světlé, kolem fotek dál žádná barva. Neroztříděno je neutrální.
+- Vlastní zaškrtávátka, přepínače, posuvníky a výběry místo systémových; tlačítka se stavy najetí / stisk / fokus / vypnuto.
+- Knihovna: řazení (nejnovější / nejstarší focení, poslední úprava), akce po letech, vložená karta jako pruh nahoře.
+- Postranní panely jdou rozšířit tažením za okraj (dvojklik = výchozí) a sbalit (Ctrl+[ levý, Ctrl+] pravý); pamatuje se.
+- Ještě neimplementováno: Import s náhledy dnů a nastavením v panelu, Kontrola se sériemi a EXIF, průvodce
+  prvním spuštěním a Nastavení.
+
+Níže je původní text verze 2 (barvy a pravidla platí dál, kromě akcentu).
+
 Stav: **návrh ke schválení**, nic z toho zatím není v kódu.
 Mockup: https://claude.ai/artifact/KYF5srw587yYrkKHb5Bf26 (Knihovna, Kontrola akce, Import, Modely, design systém, horní lišta).
 
