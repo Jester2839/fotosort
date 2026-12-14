@@ -19,6 +19,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 from pathlib import Path
 
+import exifread
 import rawpy
 from PIL import Image
 
@@ -111,7 +112,9 @@ def photos(folder: Path) -> dict:
     for it in items:
         it["series_keeper"] = it["name"].upper() in keepers
     times = _times(folder, items)
-    items.sort(key=lambda x: (times.get(x["name"], ""), x["name"]))
+    for it in items:
+        it["taken"] = times.get(it["name"], "")
+    items.sort(key=lambda x: (x["taken"], x["name"]))
     return {"folder": str(folder), "name": folder.name, "photos": items, "culled": (_trash(folder) / C.CULL_LOG).exists(),
             "reviewed": _reviewed(folder), "summary": (_trash(folder) / C.CULL_SUMMARY).exists()}
 
@@ -155,6 +158,32 @@ def _safe_thumb(folder: Path, photo_id: str, edge: int) -> None:
         thumb(folder, photo_id, edge)
     except Exception:  # poškozená fotka: v mřížce ukáže chybu sama
         pass
+
+
+def exif(folder: Path, photo_id: str) -> dict:
+    """Expozice a objektiv pro panel fotky v Kontrole akce (z RAW, jinak z JPG)."""
+    for f in _files(folder / photo_id):
+        try:
+            with f.open("rb") as fh:
+                t = exifread.process_file(fh, details=False)
+        except Exception:
+            continue
+        if not t:
+            continue
+        val = lambda k: str(t[k]).strip() if k in t else ""
+        def num(k):
+            v = t.get(k)
+            try:
+                r = v.values[0]
+                return float(r) if not hasattr(r, "num") else r.num / r.den
+            except Exception:
+                return None
+        exp, fn, focal = num("EXIF ExposureTime"), num("EXIF FNumber"), num("EXIF FocalLength")
+        shutter = (f"1/{round(1 / exp)} s" if exp < 1 else f"{exp:g} s") if exp else ""
+        return {"shutter": shutter, "aperture": f"f/{fn:g}".replace(".", ",") if fn else "",
+                "iso": val("EXIF ISOSpeedRatings"), "focal": f"{focal:g} mm".replace(".", ",") if focal else "",
+                "lens": val("EXIF LensModel"), "camera": val("Image Model")}
+    return {}
 
 
 def _item(folder: Path, files: list[Path], group: str, note: str, was: str = "") -> dict:

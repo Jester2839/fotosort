@@ -33,6 +33,7 @@ from pathlib import Path
 from . import config as C
 from . import lrcat, xmp
 from .media import Shot, collect_photos
+from .naming import event_dirs, event_year
 
 _DSC = re.compile(r"DSC_?(\d+)")  # Sony DSC01234, Nikon DSC_1234
 LAMBDAS = (1e-4, 1e-3, 1e-2)  # síla regularizace; vybere se křížovou validací
@@ -91,17 +92,15 @@ class EventLabels:
 
 
 def event_folders(root: Path, years: list[int] | None = None) -> list[Path]:
-    """_Foto/<rok>/<akce>; years = [od, do] včetně."""
-    return sorted(e for y in root.iterdir() if y.is_dir() and y.name.isdigit()
-                  and (not years or years[0] <= int(y.name) <= years[1])
-                  for e in y.iterdir() if e.is_dir() and not e.name.startswith("_"))
+    """_Foto/<rok>/<akce> nebo _Foto/<akce>; years = [od, do] včetně."""
+    return sorted(e for e in event_dirs(root)
+                  if not years or years[0] <= (event_year(e) or 0) <= years[1])
 
 
 def library_years(root: Path) -> list[int]:
     """Roky v knihovně, které mají aspoň jednu akci (pro výběr období v GUI)."""
     try:
-        return sorted(int(y.name) for y in root.iterdir() if y.is_dir() and y.name.isdigit()
-                      and any(e.is_dir() and not e.name.startswith("_") for e in y.iterdir()))
+        return sorted({y for y in map(event_year, event_dirs(root)) if y})
     except OSError:
         return []
 

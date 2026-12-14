@@ -35,8 +35,8 @@ class Event:
     def end(self) -> date:
         return max(s.taken for s in self.shots).date()
 
-    def path(self, root: Path) -> Path:
-        return event_path(root, self.start, self.end, self.name)
+    def path(self, root: Path, by_year: bool = True) -> Path:
+        return event_path(root, self.start, self.end, self.name, by_year)
 
     @property
     def photo_count(self) -> int:
@@ -118,7 +118,7 @@ def copy_verified(src: Path, dst: Path, on_chunk: Callable[[int], None] = lambda
         raise
 
 
-def run_import(events: list[Event], root: Path, progress: ProgressFn | None = None) -> Report:
+def run_import(events: list[Event], root: Path, progress: ProgressFn | None = None, by_year: bool = True) -> Report:
     report = Report()
     total = total_bytes(events)
     done = 0
@@ -128,7 +128,7 @@ def run_import(events: list[Event], root: Path, progress: ProgressFn | None = No
         done += n
 
     for event in events:
-        folder = event.path(root)
+        folder = event.path(root, by_year)
         folder.mkdir(parents=True, exist_ok=True)
         for sub in EVENT_SUBFOLDERS_ON_IMPORT:
             (folder / sub).mkdir(exist_ok=True)

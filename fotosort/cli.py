@@ -279,7 +279,7 @@ def main(argv: list[str] | None = None) -> int:
     z.set_defaults(func=cmd_shortcut)
 
     g = sub.add_parser("gui", help="spustit okno aplikace (výchozí bez příkazu)")
-    g.add_argument("--root", type=Path, default=LIBRARY_ROOT, help="kořen knihovny fotek")
+    g.add_argument("--root", type=Path, help="kořen knihovny fotek (jinak z Nastavení)")
     g.set_defaults(func=cmd_gui)
 
     args = parser.parse_args(argv)

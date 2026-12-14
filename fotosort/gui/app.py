@@ -18,11 +18,12 @@ from pathlib import Path
 
 import webview
 
-from .. import cards, cull, models, pipeline, review, similar, train, updater
+from .. import cards, cull, models, pipeline, prefs, review, similar, train, updater
 from .. import config as C
 from ..grouping import shooting_days, split_by_cuts, suggest_cuts
 from ..importer import Event, ImportAborted, check_free_space, library_index, run_import, split_new, total_bytes
 from ..media import scan_card
+from ..naming import event_dirs, event_year
 
 WEB = Path(__file__).parent / "web"
 WEEKDAYS = ["po", "út", "st", "čt", "pá", "so", "ne"]
@@ -33,8 +34,9 @@ class Cancelled(ImportAborted):
 
 
 class Api:
-    def __init__(self, root: Path):
+    def __init__(self, root: Path, by_year: bool = True):
         self._root = Path(root)
+        self._by_year = by_year
         self._window = None
         self._job: threading.Thread | None = None
         self._cancel = threading.Event()
@@ -58,6 +60,8 @@ class Api:
             "models": train.list_models(),
             "years": train.library_years(self._root),
             "criteria": train.DEFAULT_CRITERIA,
+            "settings": {**prefs.load(), "root": str(self._root), "by_year": self._by_year},
+            "components": models.components(),
         }
 
     def cards(self) -> list[dict]:
@@ -70,13 +74,12 @@ class Api:
         if not self._root.is_dir():
             return []
         found = []
-        for year in (p for p in self._root.iterdir() if p.is_dir() and p.name.isdigit()):
-            for ev in (p for p in year.iterdir() if p.is_dir()):
-                try:
-                    mtime = max([ev.stat().st_mtime] + [c.stat().st_mtime for c in ev.iterdir() if c.is_dir()])
-                except OSError:
-                    continue
-                found.append((mtime, ev))
+        for ev in event_dirs(self._root):
+            try:
+                mtime = max([ev.stat().st_mtime] + [c.stat().st_mtime for c in ev.iterdir() if c.is_dir()])
+            except OSError:
+                continue
+            found.append((mtime, ev))
         found.sort(key=lambda t: t[0], reverse=True)
         return [{"name": ev.name, "path": str(ev), "culled": cull.is_culled(ev),
                  "results": _summary_path(ev).exists(), "summary": _short_summary(ev), "edited": _has_edits(ev), "modified": mtime * 1000}
@@ -85,8 +88,44 @@ class Api:
     def choose_root(self) -> dict:
         picked = self._pick_folder(self._root)
         if picked:
-            self._root = Path(picked)
-        return {"root": str(self._root), "recent": self._recent()}
+            self.save_settings({"root": picked})
+        return {"root": str(self._root), "recent": self._recent(), "library": self.library_info()}
+
+    # --- nastavení a průvodce prvním spuštěním ----------------------------------------------
+
+    def library_info(self) -> dict:
+        """Co je v kořeni knihovny: kolik akcí, z jakých let a jestli jsou po letech (pro průvodce)."""
+        try:
+            dirs = event_dirs(self._root)
+        except OSError:
+            return {"exists": False, "events": 0, "years": [], "by_year": None}
+        years = sorted({y for y in map(event_year, dirs) if y})
+        nested = sum(d.parent != self._root for d in dirs)
+        return {"exists": True, "events": len(dirs), "years": years[:1] + years[-1:],
+                "by_year": None if not dirs else nested * 2 >= len(dirs)}
+
+    def save_settings(self, changes: dict) -> dict:
+        data = prefs.save(**changes)
+        if data["root"]:
+            self._root = Path(data["root"])
+        self._by_year = bool(data["by_year"])
+        return {**self.init(), "library": self.library_info()}
+
+    def ai_info(self) -> dict:
+        """Grafická karta pro AI (import torche trvá, proto ne v init)."""
+        try:
+            import torch
+            if torch.cuda.is_available():
+                return {"device": "gpu", "name": torch.cuda.get_device_name(0)}
+            return {"device": "cpu", "name": ""}
+        except Exception:
+            return {"device": "", "name": ""}
+
+    def start_download(self, ids: list[str]) -> dict:
+        return models.start_download(ids)
+
+    def download_state(self) -> dict:
+        return {**models.DOWNLOAD, "components": models.components()}
 
     def choose_folder(self) -> str | None:
         return self._pick_folder(self._root)
@@ -116,10 +155,27 @@ class Api:
             "videos": sum(s.is_video for s in new),
             "old": len(old),
             "guessed": sum(s.time_from == "mtime" for s in new),
-            "days": [{"label": f"{WEEKDAYS[d.day.weekday()]} {d.day:%d.%m.%Y}", "count": d.count} for d in days],
+            "days": [{"label": _day(d.day), "count": d.count} for d in days],
             "cuts": sorted(suggest_cuts(days, C.DEFAULT_GAP_DAYS)),
             "gap": C.DEFAULT_GAP_DAYS,
         }
+
+    def day_thumbs(self, day: int, count: int = 3) -> list[str]:
+        """Pár náhledů z karty pro den focení (rovnoměrně přes den), ať je v Importu vidět, co který den je."""
+        if not self._scan:
+            return []
+        _, new, days = self._scan
+        d = days[day].day
+        shots = [s for s in new if not s.is_video and s.taken.date() == d]
+        picks = [shots[i * len(shots) // count] for i in range(min(count, len(shots)))]
+        out = []
+        for s in picks:
+            f = s.files[0]
+            try:
+                out.append(review.thumb(f.parent, f.name, 240))
+            except Exception:  # poškozený soubor na kartě: den zůstane bez náhledu, import tím netrpí
+                out.append("")
+        return out
 
     def _events(self, cuts: list[int], names: list[str]) -> list[Event]:
         _, new, days = self._scan
@@ -135,8 +191,8 @@ class Api:
         needed = total_bytes(events)
         ok, free = check_free_space(self._root, needed)
         return {
-            "events": [{"prefix": Event(e.shots).path(self._root).name, "path": str(e.path(self._root)),
-                        "photos": e.photo_count, "videos": e.video_count,
+            "events": [{"prefix": Event(e.shots).path(self._root).name, "path": str(e.path(self._root, self._by_year)),
+                        "photos": e.photo_count, "videos": e.video_count, "bytes": total_bytes([e]),
                         "range": _range(e)} for e in events],
             "needed": needed, "free": free, "enough": ok,
         }
@@ -149,7 +205,7 @@ class Api:
 
     def _import_job(self, events: list[Event], opts: dict) -> None:
         self._emit(type="stage", stage="copy")
-        report = run_import(events, self._root, lambda d, t, n: self._tick("copy", d, t, n))
+        report = run_import(events, self._root, lambda d, t, n: self._tick("copy", d, t, n), self._by_year)
         self._emit(type="log", msg=f"Zkopírováno {report.copied} souborů, přeskočeno {report.skipped}. "
                                    "Karta zůstala beze změny.")
         results = [self._cull_one(f, opts) if opts.get("sort") else {"folder": str(f), "name": f.name,
@@ -237,6 +293,12 @@ class Api:
             return {"src": review.thumb(Path(folder), photo_id, int(edge))}
         except Exception as exc:  # poškozený soubor: políčko ukáže chybu, zbytek mřížky běží dál
             return {"failed": f"{type(exc).__name__}: {exc}"}
+
+    def exif(self, folder: str, photo_id: str) -> dict:
+        try:
+            return review.exif(Path(folder), photo_id)
+        except OSError:
+            return {}
 
     def full(self, folder: str, photo_id: str) -> dict:
         try:
@@ -426,7 +488,14 @@ def _has_edits(folder: Path) -> bool:
 
 def _range(ev: Event) -> str:
     s, e = ev.start, ev.end
-    return f"{s:%d.%m.%Y}" if s == e else f"{s:%d.%m.} – {e:%d.%m.%Y}"
+    if s == e:
+        return _day(s)
+    return f"{_day(s).rsplit(' ', 1)[0] if s.month == e.month else _day(s)} – {_day(e)}"
+
+
+def _day(d) -> str:
+    """„Po 23. 11.“: den v týdnu a datum, jak se to píše."""
+    return f"{WEEKDAYS[d.weekday()].capitalize()} {d.day}. {d.month}."
 
 
 def _volume_label(root: Path) -> str:
@@ -443,7 +512,7 @@ def _volume_label(root: Path) -> str:
     return str(root)
 
 
-def run(root: Path) -> int:
+def run(root: Path | None) -> int:
     if sys.stderr is None:  # pythonw (zástupce) nemá konzoli; chyby a výpisy jdou do logu
         models.MODEL_DIR.parent.mkdir(parents=True, exist_ok=True)
         sys.stdout = sys.stderr = open(models.MODEL_DIR.parent / "fotosort.log", "a", encoding="utf-8",
@@ -451,7 +520,8 @@ def run(root: Path) -> int:
     if os.name == "nt":  # vlastní skupina na liště, jinak Windows ukáže ikonu Pythonu
         import ctypes
         ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("Fotosort")
-    api = Api(root)
+    saved = prefs.load()
+    api = Api(root or saved["root"] or C.LIBRARY_ROOT, saved["by_year"])
     window = webview.create_window("Fotosort", url=str(WEB / "index.html"), js_api=api,
                                    width=1280, height=860, min_size=(900, 640), background_color="#161616")
     api._window = window

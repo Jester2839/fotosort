@@ -33,9 +33,32 @@ def event_folder_name(start: date, end: date, name: str) -> str:
     return f"{label}_{name}" if name else label
 
 
-def event_path(root: Path, start: date, end: date, name: str) -> Path:
-    """Akce přes Silvestra patří do roku, kdy začala."""
-    return root / str(start.year) / event_folder_name(start, end, name)
+def event_path(root: Path, start: date, end: date, name: str, by_year: bool = True) -> Path:
+    """Akce přes Silvestra patří do roku, kdy začala. by_year=False: všechny akce přímo v kořeni."""
+    return (root / str(start.year) if by_year else root) / event_folder_name(start, end, name)
+
+
+DATED = re.compile(r"^(\d{6}|\d{4}-\d{2}-\d{2})(?![\d])")  # 260812_… i 2026-08-12_…
+
+
+def event_dirs(root: Path) -> list[Path]:
+    """Složky akcí v obou uspořádáních: <kořen>/<rok>/<akce> i <kořen>/<RRRR-MM-DD_akce>."""
+    found = []
+    for p in root.iterdir():
+        if not p.is_dir():
+            continue
+        if p.name.isdigit():
+            found += [e for e in p.iterdir() if e.is_dir() and not e.name.startswith("_")]
+        elif DATED.match(p.name):
+            found.append(p)
+    return found
+
+
+def event_year(folder: Path) -> int | None:
+    if folder.parent.name.isdigit():
+        return int(folder.parent.name)
+    m = DATED.match(folder.name)
+    return (int(m[1][:4]) if "-" in m[1] else 2000 + int(m[1][:2])) if m else None
 
 
 def dest_filename(original: Path, taken: datetime) -> str:
