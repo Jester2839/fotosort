@@ -25,8 +25,13 @@ const ICON = {
   search: svg('<circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/>', 14, 'stroke-width="2.2"'),
   more: '<svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg>',
   check: svg('<path d="M5 12l5 5L20 7"/>', 12, 'stroke-width="3"'),
+  folder: svg('<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>', 16, 'stroke-width="1.8" style="color:var(--muted);flex:none"'),
   grid: svg('<rect x="4" y="4" width="7" height="7" rx="1"/><rect x="13" y="4" width="7" height="7" rx="1"/><rect x="4" y="13" width="7" height="7" rx="1"/><rect x="13" y="13" width="7" height="7" rx="1"/>', 16),
   list: svg('<path d="M4 6h16M4 12h16M4 18h16"/>', 16),
+  chip: svg('<rect x="5" y="5" width="14" height="14" rx="2"/><path d="M9 1v4M15 1v4M9 19v4M15 19v4M1 9h4M1 15h4M19 9h4M19 15h4"/>', 14),
+  gear: svg('<circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1"/>', 18, 'stroke-width="1.8"'),
+  ok: svg('<circle cx="12" cy="12" r="9"/><path d="M8 12l3 3 5-6"/>', 18, 'style="color:var(--acc);flex:none"'),
+  info: svg('<circle cx="12" cy="12" r="9"/><path d="M12 8h.01M11 12h1v5h1"/>', 18, 'style="color:var(--muted);flex:none"'),
 };
 
 const S = {
@@ -94,24 +99,34 @@ function topbar() {
   const job = j && S.screen !== "progress"
     ? `<button class="job" data-act="job" role="status">${esc(j.error ? "Úloha skončila chybou" : STAGES[j.stage] || "Úloha")}
         <span class="track"><span style="width:${jobPct(j)}%"></span></span><span class="num" style="color:var(--text)">${j.total ? jobPct(j) + " %" : ""}</span></button>` : "";
+  if (S.screen === "setup") {
+    $("#topbar").innerHTML = `<span class="brand">${ICON.logo}Fotosort<span class="hint" style="font-weight:400">· první spuštění</span></span>
+      <span class="grow"></span>${S.setup.step < 3 ? '<button class="btn ghost" data-act="setup-skip">Přeskočit, nastavím později</button>' : ""}`;
+    return;
+  }
+  const dev = S.aiInfo?.device;
   $("#topbar").innerHTML = `
     <span class="brand">${ICON.logo}Fotosort</span>
     <nav class="modules" aria-label="Moduly">${tab("library", "Knihovna")}${tab("import", "Import", badge)}${tab("models", "Modely")}</nav>
     <span class="grow"></span>${job}
     ${S.update?.available ? '<button class="btn link" data-act="mod" data-mod="library">Nová verze</button>' : ""}
-    <span class="status" title="${ai ? "Lokální AI připravena" : "AI není nainstalovaná – jen technická kontrola"}"><span class="dot ${ai ? "" : "off"}"></span>${ai ? "AI" : "Bez AI"}</span>`;
+    <span class="vsep"></span>
+    <span class="status" title="${ai ? `Lokální AI připravena${dev === "gpu" ? ` · ${S.aiInfo.name}` : dev === "cpu" ? " · bez NVIDIA karty poběží pomaleji" : ""}` : "AI není nainstalovaná – jen technická kontrola"}">${ICON.chip}${ai ? `AI${dev ? ` · ${dev.toUpperCase()}` : ""}` : "Bez AI"}</span>
+    <button class="icon-btn" data-act="settings" aria-label="Nastavení" title="Nastavení" ${S.screen === "settings" ? 'aria-current="page"' : ""}>${ICON.gear}</button>`;
 }
 
 // --- knihovna -------------------------------------------------------------------------------
 
 function eventInfo(r) {
-  const m = /^(\d{4})-(\d{2})-(\d{2})_(.+)$/.exec(r.name);
+  // 260812_Norsko, 260813-16_…, 251230-260102_… (naming.py), starší i 2026-08-12_…
+  const x = /^(?:(\d{4})-(\d{2})-(\d{2})|(\d{2})(\d{2})(\d{2})(?:-\d{2,6})?)(?:_(.+))?$/.exec(r.name);
+  const m = x && [x[0], x[1] || `20${x[4]}`, x[2] || x[5], x[3] || x[6], x[7] || ""];
   const s = r.summary;
   // akce s exporty v _upraveno je hotová, i kdyby ji Fotosort nikdy netřídil
   const state = r.edited ? "ok" : !r.culled ? "none" : s && s.delete && !s.reviewed ? "review" : "ok";
   return {
     ...r, state,
-    title: m ? m[4].replace(/_/g, " ") : r.name,
+    title: m && m[4] ? m[4].replace(/_/g, " ") : r.name,
     date: m ? `${+m[3]}. ${+m[2]}. ${m[1]}` : "",
     shot: m ? `${m[1]}-${m[2]}-${m[3]}` : "",  // akce bez data v názvu se řadí podle úpravy, na konec
     year: m ? m[1] : r.path.split(/[\\/]/).slice(-2)[0],
@@ -321,7 +336,7 @@ async function startImport(card) {
   S.scan = null; S.scanCard = card; S.scanError = ""; S.preview = null; go("import");
   const r = await call("scan", card);
   if (!r) { S.scanError = "Kartu se nepodařilo přečíst. Zkontroluj, že je čtečka připojená, a zkus to znovu."; render(); return; }
-  S.scan = r; S.cuts = new Set(r.cuts); S.names = [];
+  S.scan = r; S.cuts = new Set(r.cuts); S.names = []; dayCache.clear();
   render(); refreshPreview();
 }
 
@@ -344,29 +359,29 @@ function renderImport() {
       <p>Na kartě je ${n(sc.total)} snímků a všechny už jsou importované. Není co dělat.</p>
       <button class="btn" data-act="mod" data-mod="library">Zpět do knihovny</button></div>`);
   }
-  const peak = Math.max(...sc.days.map((d) => d.count));
   const days = sc.days.map((d, i) => `
-    ${i > 0 ? `<button class="cut" data-act="cut" data-i="${i}" aria-pressed="${S.cuts.has(i)}"
+    ${i > 0 ? `<button class="cut ${S.cuts.has(i) ? "on" : ""}" data-act="cut" data-i="${i}" aria-pressed="${S.cuts.has(i)}"
         aria-label="${S.cuts.has(i) ? "Tady začíná nová akce, kliknutím zrušíš" : "Rozdělit tady na novou akci"}"
-        title="${S.cuts.has(i) ? "Nová akce · kliknutím zrušíš" : "Rozdělit tady"}"><span></span></button>` : ""}
-    <div class="daycol"><div class="lbl"><span>${esc(d.label)}</span><span class="num" style="color:var(--hint)">${n(d.count)}</span></div>
-      <div class="vol" aria-hidden="true"><span style="height:${Math.max(4, (d.count / peak) * 100)}%"></span></div></div>`).join("");
+        title="${S.cuts.has(i) ? "Nová akce · kliknutím zrušíš" : "Rozdělit tady"}"><i></i>${S.cuts.has(i) ? "nová akce" : ""}<i></i></button>` : ""}
+    <div class="daycol"><div class="lbl"><b>${esc(d.label)}</b><span class="num">${n(d.count)}</span></div>
+      <div class="strip" data-day="${i}">${dayImgs(i)}</div></div>`).join("");
   $("#screen").innerHTML = `<div class="split">
     <main>
       <header class="stack" style="gap:4px"><h1>Karta ${esc(sc.label)}</h1>
-        <p style="font-size:13px;color:var(--muted)">${n(sc.photos)} nových fotek${sc.pairs ? ` (${n(sc.pairs)} RAW+JPG)` : ""}${sc.videos ? ` a ${n(sc.videos)} videí` : ""}
-          · ${n(sc.old)} už v knihovně přeskočím · karta se nezmění</p></header>
+        <p class="hint num">${n(sc.photos)} nových fotek${sc.pairs ? ` (${n(sc.pairs)} párů RAW + JPG)` : ""}${sc.videos ? ` a ${n(sc.videos)} videí` : ""}
+          · ${n(sc.old)} už v knihovně přeskočím · karta zůstane beze změny</p></header>
       ${sc.guessed ? `<div class="notice warn"><div class="t"><span>${n(sc.guessed)} souborů nemá datum v metadatech – beru datum souboru, může být nepřesné.</span></div></div>` : ""}
-      <section class="stack" style="gap:12px" aria-labelledby="dny">
-        <div class="row" style="align-items:baseline;gap:12px"><h2 id="dny">Dny focení</h2>
-          <span class="hint">Kliknutím mezi dny rozdělíš import na víc akcí. Návrh: po ${n(sc.gap)} a více dnech bez focení.</span></div>
+      <section class="stack" style="gap:14px" aria-labelledby="dny">
+        <div class="row" style="align-items:baseline;gap:12px"><h2 id="dny" class="sh">Dny focení</h2>
+          <span class="hint" style="font-size:12px">Kliknutím mezi dny rozdělíš import na víc akcí. Předěl jsem navrhl po ${n(sc.gap)} ${plural(sc.gap, "dni", "dnech", "dnech")} bez focení.</span></div>
         <div class="days">${days}</div>
       </section>
-      <section aria-labelledby="akce"><h2 id="akce" style="margin-bottom:8px">${esc(eventsTitle())}</h2><div id="events"></div></section>
+      <section class="stack" style="gap:12px" aria-labelledby="akce"><h2 id="akce" class="sh">${esc(eventsTitle())}</h2><div id="events" class="stack" style="gap:12px"></div></section>
     </main>
     <aside class="aside" id="import-side" data-panel="side"></aside></div>`;
   renderEvents();
   renderImportSide();
+  dayThumbs();
 }
 
 function eventsTitle() {
@@ -378,15 +393,12 @@ function renderEvents() {
   const ev = $("#events"); if (!ev) return;
   const count = S.cuts.size + 1;
   S.names.length = count;
-  ev.innerHTML = Array.from({ length: count }, (_, i) => `<label class="evrow"><span data-ev-title="${i}">Akce ${i + 1}</span>
-      <span class="prefixed"><span data-ev-prefix="${i}"></span>
-        <input type="text" data-name="${i}" value="${esc(S.names[i] || "")}" aria-label="Název akce ${i + 1}" placeholder="název akce, např. Norsko"></span></label>`).join("");
-}
-
-function optsSummary() {
-  const o = S.opts, ai = o.ai && S.init.ai, m = (S.init.models || []).find((x) => x.active);
-  return [`${STRICT[o.strictness][0]} přísnost, ${ai ? "AI a oči" : "jen technická kontrola"}${o.categories ? ", klíčová slova" : ""}`,
-          ai ? `Model ${m ? m.name : "LAION (obecný)"}` : ""];
+  ev.innerHTML = Array.from({ length: count }, (_, i) => `<div class="evcard">
+      <span class="stack" style="gap:2px"><b data-ev-title="${i}">Akce ${i + 1}</b><span class="hint num" style="font-size:12px" data-ev-meta="${i}"></span></span>
+      <span class="stack" style="gap:6px"><label class="prefixed"><span class="mono" data-ev-prefix="${i}"></span>
+        <input type="text" data-name="${i}" value="${esc(S.names[i] || "")}" aria-label="Název akce ${i + 1}" placeholder="název akce, např. Norsko">
+        <span class="ok-mark" aria-hidden="true">${ICON.check}</span></label>
+        <span class="hint name-hint" style="font-size:12px">Bez názvu se složka bude jmenovat jen podle data. Diakritika a mezery jsou v pořádku.</span></span></div>`).join("");
 }
 
 function renderImportSide() {
@@ -395,24 +407,42 @@ function renderImportSide() {
   // Popisky akcí měníme na místě, aby psaní do názvu neztrácelo fokus.
   (p?.events || []).forEach((e, i) => {
     const t = document.querySelector(`[data-ev-title="${i}"]`); if (!t) return;
-    t.textContent = `${e.range} · ${n(e.photos)} fotek${e.videos ? `, ${n(e.videos)} videí` : ""}`;
+    t.textContent = e.range;
+    document.querySelector(`[data-ev-meta="${i}"]`).textContent =
+      `${n(e.photos)} fotek${e.videos ? ` · ${n(e.videos)} ${plural(e.videos, "video", "videa", "videí")}` : ""} · ${size(e.bytes)}`;
     document.querySelector(`[data-ev-prefix="${i}"]`).textContent = `${e.prefix}_`;
   });
-  const tree = p ? p.events.map((e) => `${esc(e.path)}\\
-├ _vyber       → do Lightroomu
-├ _upraveno${e.videos ? "\n├ video" : ""}
-└ _ke_smazani  jen při třídění`).join("\n\n") : "…";
-  const [line1, line2] = optsSummary();
+  const year = p?.events[0]?.path.split(/[\\/]/).slice(0, -1).join("\\");
+  const folders = (p?.events || []).map((e, i) => `<span class="mono">${esc(e.prefix)}_${S.names[i]?.trim() ? esc(S.names[i].trim()) : '<span style="color:var(--hint)">…</span>'}</span>`).join("");
   side.innerHTML = `
-    <section class="stack" style="gap:8px"><h2>Kam</h2><pre class="tree">${tree}</pre></section>
-    <section class="stack"><div class="row" style="justify-content:space-between"><h2>Třídění</h2>
-        <button class="btn link" data-act="opts">Změnit</button></div>
-      <span>${esc(line1)}</span>${line2 ? `<span class="hint">${esc(line2)}</span>` : ""}</section>
+    <section class="stack" style="gap:10px"><h2 class="sh">Kam</h2>
+      <span class="row" style="gap:8px;flex-wrap:nowrap">${ICON.folder}<span class="mono">${p ? esc(year) + "\\" : "…"}</span></span>
+      <span class="stack" style="gap:4px;padding-left:24px">${folders}</span>
+      <span class="hint" style="font-size:12px;padding-left:24px">V každé vznikne _vyber (do Lightroomu), _upraveno a _ke_smazani.</span></section>
+    <section class="stack" style="gap:14px"><h2 class="sh">Třídění</h2>${optsHtml()}</section>
     <span class="grow"></span>
     ${p && !p.enough ? `<div class="notice bad" role="alert"><div class="t"><span>Na disku není dost místa: potřeba ${size(p.needed)}, volno ${size(p.free)}.</span></div></div>`
-                     : `<span class="hint">${p ? `Potřeba ${size(p.needed)}, volno ${size(p.free)}` : "Počítám místo…"}</span>`}
-    <button class="btn primary big" data-act="run-import" data-sort="1" ${p && p.enough ? "" : "disabled"}>Importovat a roztřídit</button>
-    <button class="btn big" data-act="run-import" data-sort="" ${p && p.enough ? "" : "disabled"}>Jen importovat</button>`;
+      : `<div class="stack" style="gap:6px"><div class="row" style="justify-content:space-between;font-size:12px;color:var(--muted)"><span>Místo${p ? ` na ${esc(p.events[0].path.slice(0, 2))}` : ""}</span>
+          <span class="num">${p ? `potřeba ${size(p.needed)} · volno ${size(p.free)}` : "počítám…"}</span></div>
+        <span class="track"><span style="width:${p ? Math.max(1, Math.min(100, (p.needed / p.free) * 100)) : 0}%;background:var(--body)"></span></span></div>`}
+    <div class="stack" style="gap:8px">
+      <button class="btn primary big" data-act="run-import" data-sort="1" ${p && p.enough ? "" : "disabled"}>Importovat a roztřídit</button>
+      <button class="btn big" data-act="run-import" data-sort="" ${p && p.enough ? "" : "disabled"}>Jen importovat</button></div>`;
+  panels();
+}
+
+// Náhledy dnů z karty: tři na den, načítají se postupně, ať Import naskočí hned.
+const dayCache = new Map();  // index dne → [data URL]; platí pro načtenou kartu
+const dayImgs = (i) => (dayCache.get(i) || ["", "", ""]).map((src) => (src ? `<img alt="" src="${src}">` : "<i></i>")).join("");
+async function dayThumbs() {
+  const sc = S.scan;
+  for (let i = 0; i < sc.days.length; i++) {
+    if (dayCache.has(i)) continue;
+    const r = (await window.pywebview.api.day_thumbs(i).catch(() => null)) || [];
+    if (S.scan !== sc) return;  // mezitím jiná karta
+    dayCache.set(i, r);
+    const box = document.querySelector(`[data-day="${i}"]`); if (box) box.innerHTML = dayImgs(i);
+  }
 }
 
 let previewTimer;
@@ -426,15 +456,16 @@ function refreshPreview(delay = 0) {
 
 function optsHtml() {
   const o = S.opts, dis = S.init.ai ? "" : "disabled", models = S.init.models || [];
-  const select = models.length ? `<label class="field">Model, který určuje pořadí fotek
+  const select = models.length ? `<label class="field">Model
       <select data-model-select ${dis}><option value="">LAION (obecný)</option>
         ${models.map((x) => `<option value="${esc(x.id)}" ${x.active ? "selected" : ""}>${esc(x.name)}</option>`).join("")}</select></label>` : "";
   return `${select}
-    <label class="check"><input type="checkbox" data-opt="ai" ${o.ai && S.init.ai ? "checked" : ""} ${dis}><span>AI hodnocení a zavřené oči<br><span class="hint">${S.init.ai ? "Bez něj jen ostrost, série a expozice" : "Není nainstalované (viz README) – proběhne jen technická kontrola"}</span></span></label>
-    <label class="check"><input type="checkbox" data-opt="categories" ${o.categories ? "checked" : ""} ${dis}><span>Klíčová slova podle obsahu<br><span class="hint">Fotosort › Obsah › Lidi, Krajina, Zvířata…</span></span></label>
-    <label class="field">Přísnost: <b id="strict-label" style="color:var(--text)">${STRICT[o.strictness][0]}</b>
-      <input type="range" min="1" max="3" step="1" value="${o.strictness}" data-opt="strictness" ${dis} aria-describedby="strict-help">
-      <span class="hint" id="strict-help">${STRICT[o.strictness][1]}</span></label>`;
+    <label class="check"><input type="checkbox" class="switch" role="switch" data-opt="ai" ${o.ai && S.init.ai ? "checked" : ""} ${dis}><span>AI hodnocení a zavřené oči<br><span class="hint" style="font-size:12px">${S.init.ai ? "Bez něj jen ostrost, série a expozice" : "Není nainstalované – proběhne jen technická kontrola"}</span></span></label>
+    <label class="check"><input type="checkbox" class="switch" role="switch" data-opt="categories" ${o.categories ? "checked" : ""} ${dis}><span>Klíčová slova podle obsahu<br><span class="hint" style="font-size:12px">Lidi, krajina, zvířata… do XMP</span></span></label>
+    <div class="field">Přísnost
+      <div class="tabs" role="radiogroup" aria-label="Přísnost" style="display:flex">${[1, 2, 3].map((v) =>
+        `<button role="radio" style="flex:1" aria-checked="${o.strictness === v}" aria-selected="${o.strictness === v}" data-act="strict" data-v="${v}" ${dis}>${STRICT[v][0]}</button>`).join("")}</div>
+      <span class="hint" style="font-size:12px">${STRICT[o.strictness][1]} Nic se nemaže, jen přesouvá.</span></div>`;
 }
 
 // --- modely ---------------------------------------------------------------------------------
@@ -684,7 +715,11 @@ const isRejected = (p) => (isSim() ? !p.keep : REJECTED.includes(p.group));
 // Série ukazuje i ponechané a vrácené snímky, aby šly porovnat vedle sebe (a v lupě 1:1 šipkami).
 const inGroup = (p, g) => (isSim() ? g === "all" || p.group === g
   : g === "rejected" ? isRejected(p) : g === "serie" ? p.group === g || p.was === g || p.series_keeper : p.group === g);
-const why = (p) => (isSim() ? `${p.group} · ${p.keep ? "nechat" : "zvaž vyřazení"}` : p.group === "restored" ? `vráceno · ${GROUPS[p.was] || ""}` : !isRejected(p) && p.series_keeper ? "ponecháno ze série" : GROUPS[p.group]);
+const why = (p) => (isSim() ? `${p.group} · ${p.keep ? "nechat" : "zvaž vyřazení"}` : p.group === "restored" ? `vráceno · ${(GROUPS[p.was] || "").toLowerCase()}` : !isRejected(p) && p.series_keeper ? "★ ponechaná" : (GROUPS[p.group] || "").toLowerCase());
+const score = (p) => +(/skóre ([\d.]+)/.exec(p.note || "")?.[1] ?? -1);
+const seriesKey = (p) => (p.keeper || p.name).toUpperCase();
+const SEEN = JSON.parse(localStorage.getItem("fotosort.seen") || "{}");  // složka akce → prohlédnuté vyřazené fotky
+const hm = (t) => (t ? t.slice(11, 16) : "");
 
 function rvCaches(folder) {  // náhledy jsou podle názvu (DSC…); jiná akce může mít stejné názvy
   if (S.rv?.folder !== folder) { thumbs.clear(); bigs.clear(); fulls.clear(); }
@@ -721,7 +756,15 @@ async function writeSimilar() {
   else toast(`Zapsáno do XMP u ${n(r.written)} fotek. V Lightroomu dej Read Metadata from Files.`, true);
 }
 
-const rvList = () => S.rv.photos.filter((p) => inGroup(p, S.rv.group));
+function rvList() {
+  const v = S.rv, list = v.photos.filter((p) => inGroup(p, v.group));
+  if (!isSim() && v.group === "serie") {  // série pohromadě, v pořadí prvního snímku
+    const first = new Map();
+    for (const p of list) if (!first.has(seriesKey(p))) first.set(seriesKey(p), first.size);
+    return list.sort((a, b) => first.get(seriesKey(a)) - first.get(seriesKey(b)));
+  }
+  return v.sort === "score" ? list.sort((a, b) => score(b) - score(a)) : list;
+}
 const rvPhoto = (id) => S.rv.photos.find((p) => p.name === id);
 function rvSelect(id, mode = "") {
   const v = S.rv, list = rvList();
@@ -733,6 +776,8 @@ function rvSelect(id, mode = "") {
     v.sel.has(id) ? v.sel.delete(id) : v.sel.add(id); v.anchor = id;
   } else { v.sel = new Set([id]); v.anchor = id; }
   v.focus = id;
+  const p = rvPhoto(id), seen = (SEEN[v.folder] ||= []);
+  if (!v.sim && p && isRejected(p) && !seen.includes(p.name)) { seen.push(p.name); localStorage.setItem("fotosort.seen", JSON.stringify(SEEN)); rvProgress(); }
 }
 
 function renderReview() {
@@ -746,8 +791,10 @@ function renderReview() {
       ${S.init.lightroom ? '<button class="btn" data-act="lightroom">Lightroom</button>' : ""}
       <button class="btn ${v.written ? "" : "primary"}" data-act="sim-write">${v.written ? `${ICON.check} Zapsáno do XMP` : "Zapsat do XMP"}</button></div>`
     : `<div class="subbar"><button class="icon-btn" data-act="home" aria-label="Zpět do knihovny">${ICON.back}</button>
-      <h1>${esc(title)}</h1><span class="hint num">${v.photos ? `${n(v.photos.length)} fotek · ${n(rejected)} vyřazených` : ""}</span>
+      <h1 style="white-space:nowrap">${esc(title)}</h1><span class="hint num" style="white-space:nowrap">${v.photos ? [eventInfo({ name: v.name, path: v.folder }).date, `${n(v.photos.length)} fotek`].filter(Boolean).join(" · ") : ""}</span>
       <span class="grow"></span>
+      <span id="rv-progress" class="rv-progress"></span>
+      ${rejected ? '<span class="vsep"></span>' : ""}
       ${v.hasSummary ? `<button class="btn" data-act="rv-reviewed" aria-pressed="${!!v.reviewed}" title="${v.reviewed ? "Kliknutím zase označíš ke kontrole" : "Knihovna u akce přestane hlásit vyřazené ke kontrole"}">${v.reviewed ? `${ICON.check} Zkontrolováno` : "Označit jako zkontrolované"}</button>` : ""}
       ${S.init.lightroom ? '<button class="btn" data-act="lightroom">Lightroom</button>' : ""}
       ${rejected ? `<button class="btn danger" data-act="trash" data-path="${esc(v.folder)}" data-count="${rejected}">Smazat vyřazené…</button>` : ""}
@@ -763,18 +810,25 @@ function renderReview() {
   $("#screen").innerHTML = `<div class="rv" style="--thumb:${v.size}px;--photo-bg:${BGS[v.bg][1]}">${head}
     <div class="rv-body">
       <nav class="groups" aria-label="Skupiny" id="rv-groups" data-panel="groups"></nav>
-      <section class="grid-wrap" id="rv-scroll" aria-label="Fotky"><div class="grid" id="rv-grid" role="listbox" aria-multiselectable="true"></div></section>
+      <section class="grid-wrap" id="rv-scroll" aria-label="Fotky"><div class="rv-head" id="rv-head"></div><div class="grid" id="rv-grid" role="listbox" aria-multiselectable="true"></div></section>
       <aside class="inspector" id="rv-inspector" aria-label="Vybraná fotka" data-panel="inspector"></aside>
     </div>
     <footer class="keys">
-      <span><kbd>←</kbd><kbd>→</kbd><kbd>↑</kbd><kbd>↓</kbd> procházet</span><span><kbd>Mezerník</kbd> lupa</span>
-      ${v.sim ? "<span><kbd>R</kbd> nechat</span><span><kbd>X</kbd> zvaž vyřazení</span>" : "<span><kbd>R</kbd> vrátit do výběru</span><span><kbd>X</kbd> vyřadit</span>"}<span><kbd>Shift</kbd>+klik víc fotek</span><span><kbd>Ctrl</kbd>+<kbd>Z</kbd> zpět</span>
+      <span><kbd>←</kbd> <kbd>→</kbd> procházet</span><span><kbd>Mezerník</kbd> lupa 1:1</span>
+      ${v.sim ? "<span><kbd>R</kbd> nechat</span><span><kbd>X</kbd> zvaž vyřazení</span>" : "<span><kbd>R</kbd> vrátit</span><span><kbd>X</kbd> vyřadit</span>"}<span><kbd>Ctrl Z</kbd> zpět</span>
       <span class="grow"></span>
-      <span class="tabs" role="radiogroup" aria-label="Pozadí náhledů">${Object.entries(BGS).map(([k, [l]]) =>
+      <span>Pozadí</span><span class="tabs" role="radiogroup" aria-label="Pozadí náhledů">${Object.entries(BGS).map(([k, [l]]) =>
         `<button role="radio" aria-checked="${v.bg === k}" aria-selected="${v.bg === k}" data-act="rv-bg" data-bg="${k}">${l}</button>`).join("")}</span>
       <label class="row" style="gap:8px">Velikost <input type="range" min="120" max="320" step="20" value="${v.size}" data-rv-size aria-label="Velikost náhledů" style="width:110px"></label>
     </footer></div>`;
   rvGroups(); rvGrid(); rvInspector();
+}
+
+function rvProgress() {
+  const box = $("#rv-progress"), v = S.rv; if (!box || !v.photos) return;
+  const rej = v.photos.filter(isRejected), seen = new Set(SEEN[v.folder] || []), k = rej.filter((p) => seen.has(p.name)).length;
+  box.innerHTML = rej.length ? `<span class="num">Prošel jsi <b>${n(k)}</b> ze ${n(rej.length)} vyřazených</span>
+    <span class="track" style="width:120px"><span style="width:${(k / rej.length) * 100}%"></span></span>` : "";
 }
 
 function rvGroups() {
@@ -787,6 +841,7 @@ function rvGroups() {
       <span>${esc(label)}</span><span class="num">${n(k)}</span></button>`;
   };
   const kept = ["good", "unsure", "kept"].filter((g) => c(g));
+  rvProgress();
   $("#rv-groups").innerHTML = `<h2>Vyřazené</h2>${item("rejected", "Vše vyřazené")}${REJECTED.map((g) => item(g, GROUPS[g], true)).join("")}
     ${item("restored", "Vrácené")}
     ${kept.length ? `<h2>Ve výběru</h2>${kept.map((g) => item(g, GROUPS[g])).join("")}` : ""}`;
@@ -803,6 +858,14 @@ function simGroups() {
 
 function rvGrid() {
   const v = S.rv, list = rvList(), grid = $("#rv-grid");
+  const label = isSim() ? (v.group === "all" ? "Všechny skupiny" : `Skupina ${v.group}`)
+    : { rejected: "Vše vyřazené", restored: "Vrácené" }[v.group] || GROUPS[v.group] || "";
+  const nser = new Set(list.map(seriesKey)).size;
+  const sub = !isSim() && v.group === "serie" ? `${n(list.length)} fotek v ${n(nser)} ${plural(nser, "sérii", "sériích", "sériích")} · z každé zůstal ve výběru ten nejlepší`
+    : `${n(list.length)} ${plural(list.length, "fotka", "fotky", "fotek")}`;
+  $("#rv-head").innerHTML = `<b>${esc(label)}</b><span class="hint num">${sub}</span><span class="grow"></span>
+    ${isSim() || v.group === "serie" ? "" : `<span class="hint" style="font-size:12px">Řadit</span><span class="tabs" role="radiogroup" aria-label="Řadit">${[["time", "Čas"], ["score", "Skóre AI"]].map(([k, l]) =>
+      `<button role="radio" aria-checked="${(v.sort || "time") === k}" aria-selected="${(v.sort || "time") === k}" data-act="rv-sort" data-sort="${k}">${l}</button>`).join("")}</span>`}`;
   if (!list.length) {
     grid.removeAttribute("role");
     grid.innerHTML = isSim() ? `<div class="empty" style="grid-column:1/-1"><b>Žádné podobné záběry</b>
@@ -812,12 +875,19 @@ function rvGrid() {
     return;
   }
   grid.setAttribute("role", "listbox");
-  grid.innerHTML = list.map((p) => {
+  const tile = (p) => {
     return `<button class="tile" role="option" data-act="rv-pick" data-id="${esc(p.name)}" aria-selected="${v.sel.has(p.name)}"
         aria-label="${esc(p.name)}, ${esc(why(p))}" tabindex="${p.name === v.focus ? 0 : -1}">
       <span class="ph">${thumbs.has(p.name) ? `<img alt="" src="${thumbs.get(p.name)}">` : ""}</span>
       <span class="cap"><span class="mono">${esc(p.name)}</span><span class="${isRejected(p) ? "" : "kept"}">${esc(why(p))}</span></span></button>`;
-  }).join("");
+  };
+  if (!isSim() && v.group === "serie") {  // každá série zvlášť: čas a počet snímků
+    const series = [...Map.groupBy(list, seriesKey).values()];
+    grid.className = "series-list";
+    grid.innerHTML = series.map((ss, i) => `<div class="series" role="group" aria-label="Série ${i + 1}">
+      <div class="series-h"><b>Série ${i + 1}</b><span class="num">${[hm(ss[0].taken), hm(ss.at(-1).taken)].filter(Boolean).filter((x, j, a) => a.indexOf(x) === j).join("–")}${ss[0].taken ? " · " : ""}${n(ss.length)} ${plural(ss.length, "snímek", "snímky", "snímků")}</span></div>
+      <div class="grid">${ss.map(tile).join("")}</div></div>`).join("");
+  } else { grid.className = "grid"; grid.innerHTML = list.map(tile).join(""); }
   rvObserve();
 }
 
@@ -838,22 +908,33 @@ function rvInspector() {
   const p = sel[0];
   const label = p.group === "restored" ? `Vráceno do výběru · původně ${GROUPS[p.was] || ""}` : why(p);
   const keeper = p.keeper && rvPhoto(p.keeper);
-  const series = keeper ? `<div class="stack" style="gap:6px"><span class="hint">Ponechaná ze série</span>
-      <button class="pair" data-act="rv-jump" data-id="${esc(keeper.name)}" aria-label="Zobrazit ponechanou ${esc(keeper.name)}">
+  const series = keeper ? `<button class="pair" data-act="rv-jump" data-id="${esc(keeper.name)}" aria-label="Zobrazit ponechanou ${esc(keeper.name)}">
         <span class="ph">${bigSrc(keeper) ? `<img alt="" src="${bigSrc(keeper)}">` : ""}</span>
-        <span class="stack" style="gap:2px"><span class="mono">${esc(keeper.name)}</span><span class="hint">${esc(why(keeper))}</span></span></button></div>`
+        <span class="stack" style="gap:2px"><span class="mono" style="color:var(--text)">${esc(keeper.name)}</span><span class="hint" style="font-size:12px">ponechaná · porovnat <kbd>C</kbd></span></span></button>`
     : p.series_keeper && !isRejected(p) ? '<span class="hint">Tenhle snímek série zůstal ve výběru. V lupě 1:1 přepneš šipkami na ostatní snímky série na stejném detailu.</span>' : "";
+  const mates = p.keeper || p.series_keeper ? v.photos.filter((x) => seriesKey(x) === seriesKey(p)) : [];
+  const pos = mates.length > 1 ? `${mates.indexOf(p) + 1} z ${mates.length} v sérii` : "";
+  const reason = isRejected(p) ? `Vyřazeno · ${why(p)}` : label;
+  const explain = keeper ? `Ve výběru zůstal snímek ${keeper.name}${p.note ? ` (${p.note.replace(/, ponechán \S+/, "")})` : ""}.` : p.note;
   box.innerHTML = `<div class="ph big" id="rv-big">${bigSrc(p) ? `<img alt="${esc(p.name)}" src="${bigSrc(p)}">` : ""}</div>
-    <div class="stack" style="gap:4px"><b class="mono" style="font-size:14px">${esc(p.name)}</b>
-      <span class="${isRejected(p) ? "st-bad" : p.group === "restored" ? "st-good" : ""}">${esc(label)}</span>
-      ${p.note ? `<span class="hint">${esc(p.note)}</span>` : ""}</div>
-    <div class="stack" style="gap:2px"><span class="hint">Soubory</span>${p.files.map((f) => `<span class="mono" style="font-size:12px;color:var(--body)">${esc(f)}</span>`).join("")}</div>
+    <div class="stack" style="gap:4px"><div class="row" style="justify-content:space-between;align-items:baseline"><b class="mono" style="font-size:14px">${esc(p.name)}</b><span class="hint num" style="font-size:12px">${pos}</span></div>
+      <span class="${isRejected(p) ? "st-bad" : p.group === "restored" ? "st-good" : ""}">${esc(isRejected(p) ? reason : label)}</span>
+      ${explain ? `<span class="hint" style="line-height:1.45">${esc(explain)}</span>` : ""}</div>
     ${series}
+    <dl class="kv" id="rv-exif"><dt>Pořízeno</dt><dd class="num">${p.taken ? new Date(p.taken).toLocaleString("cs-CZ") : "–"}</dd>
+      <dt>Soubory</dt><dd class="mono">${p.files.map(esc).join(", ")}</dd></dl>
     <span class="grow"></span>
     ${isRejected(p) ? '<button class="btn primary big" data-act="rv-restore">Vrátit do výběru <kbd class="on-light">R</kbd></button>'
       : `<button class="btn big" data-act="rv-reject">${p.group === "restored" ? "Zpět do vyřazených" : "Vyřadit"} <kbd>X</kbd></button>`}
     <button class="btn link" style="align-self:flex-start;color:var(--muted)" data-act="open" data-path="${esc(v.folder + "\\" + p.id.split("/").slice(0, -1).join("\\"))}">Otevřít složku v Průzkumníku</button>`;
   loadBig(p);
+  window.pywebview.api.exif(v.folder, p.id).then((x) => {
+    const dl = $("#rv-exif"); if (!dl || S.rv.focus !== p.name || !x) return;
+    const expo = [x.shutter, x.aperture, x.iso && `ISO ${x.iso}`].filter(Boolean).join(" · ");
+    const lens = [x.lens, x.focal].filter(Boolean).join(", ");
+    dl.querySelector("dt:last-of-type").insertAdjacentHTML("beforebegin",
+      `${expo ? `<dt>Expozice</dt><dd class="num">${esc(expo)}</dd>` : ""}${lens ? `<dt>Objektiv</dt><dd>${esc(lens)}</dd>` : ""}`);
+  }).catch(() => {});
   if (keeper && !bigSrc(keeper)) window.pywebview.api.thumb(v.folder, keeper.id, 480).then((r) => {
     if (!r.src) return; thumbs.set(keeper.name, r.src);
     const ph = box.querySelector(".pair .ph"); if (ph) ph.innerHTML = `<img alt="" src="${r.src}">`;
@@ -1143,6 +1224,7 @@ function rvKey(e) {
   else if ((k === "r" || k === "R") && !e.ctrlKey) { const items = [...v.sel].map(rvPhoto).filter((p) => p && isRejected(p)); if (items.length) rvApply(items); }
   else if ((k === "x" || k === "X") && !e.ctrlKey) { const items = [...v.sel].map(rvPhoto).filter((p) => p && !isRejected(p)); if (items.length) rvApply(items); }
   else if ((k === "z" || k === "Z") && (e.ctrlKey || e.metaKey)) rvUndo();
+  else if ((k === "c" || k === "C") && !e.ctrlKey && rvPhoto(v.focus)?.keeper) { document.querySelector('[data-act="rv-jump"]')?.click(); }
   else return;
   e.preventDefault();
 }
@@ -1246,7 +1328,26 @@ async function act(name, el, e = {}) {
       $(`[data-act="lib-view"][data-view="${S.libView}"]`)?.focus(); break;
     case "menu": openMenu(el); break;
     case "import": if (el.dataset.card) startImport(el.dataset.card); break;
-    case "root": { const r = await call("choose_root"); if (r) { S.init.root = r.root; S.init.recent = r.recent; render(); } break; }
+    case "root": { const r = await call("choose_root"); if (r) { Object.assign(S.init, { root: r.root, recent: r.recent, rootExists: r.library.exists }); S.lib = r.library;
+      if (S.setup && S.lib.by_year != null) S.setup.byYear = S.lib.by_year; render(); } break; }
+    case "settings": S.lib = await call("library_info"); go("settings"); pollDownload(); break;
+    case "setup-again": startSetup(); break;
+    case "setup-skip": finishSetup(); break;
+    case "setup-step": S.setup.step = +el.dataset.step; render(); break;
+    case "setup-next": {
+      const st = S.setup;
+      if (st.step === 2 && !st.dl && !el.dataset.skip) { await download(Object.keys(st.comps).filter((k) => st.comps[k])); st.dl = true; }
+      if (st.step === 3) { finishSetup(); break; }
+      st.step += 1; render(); break;
+    }
+    case "naming": {
+      const by = el.dataset.byYear === "1";
+      if (S.screen === "setup") { S.setup.byYear = by; render(); }
+      else { const r = await call("save_settings", { by_year: by }); if (r) { S.init = r; render(); } }
+      break;
+    }
+    case "comp": { const k = el.dataset.id; S.setup.comps[k] = !S.setup.comps[k]; render(); break; }
+    case "download": await download(S.init.components.filter((c) => c.installed && !c.ready).map((c) => c.id)); break;
     case "open": call("open_path", el.dataset.path); break;
     case "lightroom": call("open_lightroom"); break;
     case "pick-cull": {
@@ -1257,6 +1358,11 @@ async function act(name, el, e = {}) {
     }
     case "cull": cullDialog(el.dataset.path); break;
     case "opts": optsDialog(); break;
+    case "strict": {  // přepínač přísnosti je i v dialozích třídění: změní se jen jeho skupina
+      S.opts.strictness = +el.dataset.v;
+      el.parentElement.querySelectorAll("button").forEach((b) => { const on = b === el; b.setAttribute("aria-checked", on); b.setAttribute("aria-selected", on); });
+      el.parentElement.nextElementSibling.textContent = `${STRICT[S.opts.strictness][1]} Nic se nemaže, jen přesouvá.`; break;
+    }
     case "cut": { const i = +el.dataset.i; S.cuts.has(i) ? S.cuts.delete(i) : S.cuts.add(i); render(); refreshPreview();
       document.querySelector(`[data-act="cut"][data-i="${i}"]`)?.focus(); break; }
     case "run-import": {
@@ -1277,6 +1383,7 @@ async function act(name, el, e = {}) {
       rvInspector(); break;
     case "rv-restore": rvApply([...S.rv.sel].map(rvPhoto).filter((p) => p && isRejected(p))); break;
     case "rv-reject": rvApply([...S.rv.sel].map(rvPhoto).filter((p) => p && !isRejected(p))); break;
+    case "rv-sort": S.rv.sort = el.dataset.sort; rvRefresh(false); break;
     case "rv-jump": if (!rvList().some((p) => p.name === el.dataset.id)) S.rv.group = "serie";
       rvSelect(el.dataset.id); rvRefresh(false); break;
     case "rv-loupe-close": if (e.target.closest(".loupe-zoom, .loupe-bar")) break; S.rv.loupe = false; renderLoupe(); break;
@@ -1367,9 +1474,6 @@ document.addEventListener("input", (e) => {
   if (t.dataset.trainName != null) S.train.name = t.value;
   if (t.dataset.rvSize != null) { S.rv.size = RV_PREFS.size = +t.value; $(".rv").style.setProperty("--thumb", `${t.value}px`);
     localStorage.setItem("fotosort.review", JSON.stringify(RV_PREFS)); }
-  if (t.dataset.opt === "strictness") {
-    S.opts.strictness = +t.value; $("#strict-label").textContent = STRICT[t.value][0]; $("#strict-help").textContent = STRICT[t.value][1];
-  }
 });
 document.addEventListener("change", async (e) => {
   const t = e.target;
@@ -1389,8 +1493,143 @@ document.addEventListener("change", async (e) => {
   S.opts[t.dataset.opt] = t.checked;
 });
 
+// --- průvodce prvním spuštěním a Nastavení -------------------------------------------------
+
+async function loadAiInfo() {
+  if (!S.init.ai || S.aiInfo) return;
+  S.aiInfo = await window.pywebview.api.ai_info().catch(() => null);
+  if (S.screen !== "setup") topbar(); else if (S.setup.step === 2) render();
+}
+
+async function startSetup() {
+  S.lib = await call("library_info");
+  S.setup = { step: 0, byYear: S.lib?.by_year ?? S.init.settings.by_year, dl: false,
+    comps: Object.fromEntries(S.init.components.map((c) => [c.id, c.installed])) };
+  go("setup"); loadAiInfo();
+}
+
+async function finishSetup() {
+  const r = await call("save_settings", { root: S.init.root, by_year: S.setup.byYear, setup_done: true });
+  if (r) S.init = r;
+  S.setup = null; go("library");
+}
+
+async function download(ids) {
+  if (!ids.length) return;
+  const r = await call("start_download", ids);
+  if (r?.running) { S.dl = { running: true }; pollDownload(); }
+}
+
+let dlTimer;
+async function pollDownload() {
+  clearTimeout(dlTimer);
+  const d = await window.pywebview.api.download_state().catch(() => null); if (!d) return;
+  S.dl = d; S.init.components = d.components;
+  if (d.error) toast(`Stažení se nepovedlo: ${d.error}. Modely se stáhnou při prvním třídění.`);
+  if (S.screen === "settings" || S.screen === "setup") { const box = $("#comps"); if (box) box.outerHTML = compsHtml(); }
+  if (d.running) dlTimer = setTimeout(pollDownload, 800);
+}
+
+const libExample = (byYear) => `${byYear ? "2026\\" : ""}260812_Norsko`;
+
+function libStatus(info) {
+  const root = esc(S.init.root);
+  const [icon, title, sub] = !info?.exists ? [ICON.info, `Složka ${root} zatím neexistuje`, "Vytvořím ji při prvním importu."]
+    : !info.events ? [ICON.info, "Složka je zatím prázdná", "Knihovnu vytvořím při prvním importu."]
+    : [ICON.ok, `Našel jsem ${n(info.events)} ${plural(info.events, "akci", "akce", "akcí")}${info.years.length ? ` z ${info.years[0] === info.years.at(-1) ? `roku ${info.years[0]}` : `let ${info.years.join("–")}`}` : ""}`,
+       `${info.by_year ? "Uspořádané po letech" : "Všechny v jedné složce"}, pojmenované jako ${libExample(info.by_year)}. Knihovna je hned připravená.`];
+  return `<div class="infobox" role="status">${icon}<span class="stack" style="gap:2px"><b>${title}</b><span class="hint">${sub}</span></span></div>`;
+}
+
+function namingHtml(byYear) {
+  const opt = (v, label, sub) => `<button class="choice" role="radio" aria-checked="${byYear === v}" data-act="naming" data-by-year="${v ? 1 : 0}">
+    <input type="radio" tabindex="-1" ${byYear === v ? "checked" : ""} aria-hidden="true"><span class="stack" style="gap:2px"><span>${label}</span><small>${sub}</small></span></button>`;
+  const root = S.init.root.replace(/\\+$/, "");
+  const tree = byYear ? `${root}\\\n└ 2026\\\n  └ 260812_Norsko\\\n    ├ _vyber\n    ├ _upraveno\n    └ _ke_smazani`
+    : `${root}\\\n└ 260812_Norsko\\\n  ├ _vyber\n  ├ _upraveno\n  └ _ke_smazani`;
+  return `<div class="stack" role="radiogroup" aria-label="Uspořádání knihovny" style="gap:8px">
+      ${opt(true, "Po letech", `${esc(root)}\\2026\\260812_Norsko · doporučeno, hodí se pro stovky akcí`)}
+      ${opt(false, "Všechno v jedné složce", `${esc(root)}\\260812_Norsko · jednodušší, pro menší knihovny`)}</div>
+    <pre class="tree">${esc(tree)}</pre>
+    <span class="hint" style="font-size:12px;line-height:1.5">Datum na začátku (RRMMDD, u vícedenní akce 260813-16) drží knihovnu seřazenou a podle něj poznám, co už je importované.
+      _vyber jde do Lightroomu, _upraveno jsou tvoje exporty, _ke_smazani je, co třídění vyřadilo. Nic se nesmaže, dokud to nepotvrdíš.</span>`;
+}
+
+function compsHtml() {
+  const st = S.screen === "setup" ? S.setup : null, dl = S.dl || {};
+  const rows = S.init.components.map((c) => {
+    const on = st ? !!st.comps[c.id] : true;
+    const state = c.ready ? "připraveno" : !c.installed ? "chybí knihovny" : dl.running && dl.current === c.id ? "stahuji…" : c.size;
+    const busy = dl.running && dl.current === c.id;
+    const inner = `<span class="stack" style="gap:6px;min-width:0"><span>${esc(c.name)}<small>${esc(c.desc)}</small></span>
+        ${busy ? '<span class="track indet"><span></span></span>' : ""}</span>
+      <span class="num ${c.ready ? "st-good" : "hint"}" style="font-size:12px;white-space:nowrap">${state}</span>`;
+    return st && c.installed && !c.ready
+      ? `<button class="comp" role="checkbox" aria-checked="${on}" data-act="comp" data-id="${c.id}"><input type="checkbox" tabindex="-1" aria-hidden="true" ${on ? "checked" : ""}>${inner}</button>`
+      : `<div class="comp"><span>${c.ready ? ICON.check : ""}</span>${inner}</div>`;
+  }).join("");
+  const missing = S.init.components.filter((c) => c.installed && !c.ready);
+  const note = dl.running ? "Stahuji na pozadí · aplikaci můžeš mezitím používat"
+    : !S.init.ai ? "AI knihovny (torch, open_clip) nejsou nainstalované, třídění pojede jen s technickou kontrolou."
+    : missing.length ? "Modely se stáhnou jednou. Když je nestáhneš teď, stáhnou se při prvním třídění." : "Všechno je připravené.";
+  return `<div id="comps" class="stack" style="gap:0">${rows}
+    <div class="row" style="justify-content:space-between;padding-top:12px;border-top:1px solid var(--line)"><span class="hint" style="font-size:12px">${note}</span>
+    ${S.screen === "settings" && missing.length && !dl.running ? '<button class="btn" data-act="download">Stáhnout teď</button>' : ""}</div></div>`;
+}
+
+function aiDevice() {
+  const a = S.aiInfo;
+  if (!S.init.ai) return "";
+  return `<div class="infobox">${ICON.chip}<span style="flex:1">${!a ? '<span class="hint">Zjišťuji grafickou kartu…</span>'
+    : a.device === "gpu" ? `<b>${esc(a.name)}</b> <span class="hint">· AI poběží na grafické kartě</span>`
+    : '<b>Bez NVIDIA karty</b> <span class="hint">· AI poběží na procesoru, pomaleji</span>'}</span>
+    ${a?.device ? `<span class="num ${a.device === "gpu" ? "st-good" : "hint"}" style="font-size:12px;font-weight:600">${a.device.toUpperCase()}</span>` : ""}</div>`;
+}
+
+function renderSetup() {
+  topbar();
+  const st = S.setup, step = st.step;
+  const steps = ["Knihovna", "Pojmenování", "AI modely", "Hotovo"].map((l, i) =>
+    `<li class="stp ${i < step ? "done" : i === step ? "now" : ""}" ${i === step ? 'aria-current="step"' : ""}><i></i>${i < step ? "✓ " : ""}${l}</li>`).join("");
+  const head = (h, p) => `<div class="stack" style="gap:8px"><h1 class="setup-h">${h}</h1><p class="muted" style="line-height:1.55;margin:0">${p}</p></div>`;
+  const body = [
+    () => `${head("Kde máš fotky?", "Fotosort pracuje se složkami na disku. Fotky nikam nenahrává a nic nemaže bez tvého potvrzení.")}
+      <div class="field">Složka knihovny<span class="row" style="gap:8px"><span class="input mono" style="flex:1">${esc(S.init.root)}</span>
+        <button class="btn" data-act="root">Vybrat…</button></span></div>
+      ${libStatus(S.lib)}
+      <span class="hint" style="font-size:12px">Ještě nemáš knihovnu? Vyber prázdnou složku, vytvořím ji při prvním importu.</span>`,
+    () => `${head("Jak pojmenovávat akce", "Každé focení je jedna akce = jedna složka. Import ji pojmenuje sám, ty doplníš jen název.")}${namingHtml(st.byYear)}`,
+    () => `${head("Lokální AI", "AI hodnotí fotky přímo v počítači, nic se neposílá na internet. Modely se stáhnou jednou.")}${aiDevice()}${compsHtml()}`,
+    () => `${head("Hotovo", "Vlož SD kartu a import se nabídne sám. Nebo otevři akci, kterou už máš v knihovně, a nech ji roztřídit.")}
+      <dl class="kv big"><dt>Knihovna</dt><dd class="mono">${esc(S.init.root)}${S.lib?.events ? ` · ${n(S.lib.events)} ${plural(S.lib.events, "akce", "akce", "akcí")}` : ""}</dd>
+        <dt>Pojmenování</dt><dd>${st.byYear ? "Rok\\RRMMDD_Název" : "RRMMDD_Název"}</dd>
+        <dt>AI</dt><dd>${!S.init.ai ? "Jen technická kontrola" : S.dl?.running ? "Modely se stahují na pozadí" : `Hodnocení${S.init.components.find((c) => c.id === "eyes")?.installed ? " a oči" : ""} na ${S.aiInfo?.device === "gpu" ? "GPU" : "procesoru"}`}</dd></dl>
+      <span class="hint" style="font-size:12px">Všechno změníš později v Nastavení (ozubené kolečko vpravo nahoře), kde jde průvodce pustit znovu.</span>`,
+  ][step]();
+  const primary = ["Pokračovat", "Pokračovat", st.dl || !S.init.components.some((c) => c.installed && !c.ready && st.comps[c.id]) ? "Pokračovat" : "Stáhnout a pokračovat", "Otevřít knihovnu"][step];
+  $("#screen").innerHTML = `<main class="setup"><div class="setup-col">
+    <ol class="wsteps" aria-label="Kroky">${steps}</ol>
+    <section class="stack" style="gap:20px">${body}</section>
+    <footer class="row setup-foot">
+      ${step ? `<button class="btn ghost big" data-act="setup-step" data-step="${step - 1}">Zpět</button>` : ""}<span class="grow"></span>
+      ${step === 2 && S.init.ai && !st.dl ? '<button class="btn ghost big" data-act="setup-next" data-skip="1">Bez AI, stáhnu později</button>' : ""}
+      <button class="btn primary big" data-act="setup-next">${primary}</button></footer></div></main>`;
+}
+
+function renderSettings() {
+  topbar();
+  $("#screen").innerHTML = `<main class="setup"><div class="setup-col">
+    <div class="row" style="gap:10px"><button class="icon-btn" data-act="mod" data-mod="library" aria-label="Zpět do knihovny">${ICON.back}</button><h1 class="setup-h" style="font-size:22px">Nastavení</h1></div>
+    <section class="stack" style="gap:12px"><h2 class="sh">Knihovna</h2>
+      <div class="row" style="gap:8px"><span class="input mono" style="flex:1">${esc(S.init.root)}</span><button class="btn" data-act="root">Vybrat…</button></div>
+      ${libStatus(S.lib)}</section>
+    <section class="stack" style="gap:12px"><h2 class="sh">Pojmenování akcí</h2>${namingHtml(S.init.settings.by_year)}</section>
+    <section class="stack" style="gap:12px"><h2 class="sh">AI modely</h2>${aiDevice()}${compsHtml()}</section>
+    <div class="row setup-foot"><button class="btn" data-act="setup-again">Spustit průvodce znovu</button></div></div></main>`;
+}
+
 function render() {
-  ({ library: renderLibrary, import: renderImport, models: renderModels, progress: renderProgress, done: renderDone, review: renderReview, trained: renderTrained })[S.screen]();
+  ({ library: renderLibrary, import: renderImport, models: renderModels, progress: renderProgress, done: renderDone, review: renderReview, trained: renderTrained, setup: renderSetup, settings: renderSettings })[S.screen]();
   panels();
 }
 
@@ -1458,7 +1697,9 @@ window.addEventListener("pywebviewready", async () => {
   if (!S.init) return;
   S.opts.strictness = S.init.strictness;
   S.opts.ai = S.init.ai;
+  if (!S.init.settings.setup_done) { startSetup(); return; }
   render();
+  loadAiInfo();
   S.update = await window.pywebview.api.check_update().catch(() => null);  // git fetch trvá, start nečeká
   if (S.screen === "library") render(); else topbar();
 });
