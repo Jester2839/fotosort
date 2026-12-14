@@ -359,7 +359,9 @@ select.sort { width: auto; height: 28px; font-size: 13px; padding-left: 10px; }
 .yr + .yr { margin-top: 16px; }
 .month { margin: 18px 0 12px; font-size: 12px; font-weight: 600; color: var(--hint); text-transform: uppercase; letter-spacing: .06em; }
 .year + .month { margin-top: 4px; }
-.lib-foot { position: sticky; bottom: 0; z-index: 4; }
+/* Vždy u spodku okna: sticky by při pár akcích stál hned pod obsahem a skákal s jeho výškou. */
+.lib-foot { position: fixed; left: 0; right: 0; bottom: 0; z-index: 4; }
+main:has(+ .lib-foot) { padding-bottom: 80px; }
 .lib-foot .sel { gap: 10px; font-size: 13px; } .lib-foot .btn { height: 28px; }
 
 /* Výběr akcí a ruční „hotovo“: ukáže se až při najetí, ať karty zůstanou čisté. Výběr = bílý obrys jako u fotek. */
