@@ -32,6 +32,7 @@ const ICON = {
   gear: svg('<path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/>', 18, 'stroke-width="1.8"'),
   minus: svg('<path d="M5 12h14"/>', 14),
   plus: svg('<path d="M12 5v14M5 12h14"/>', 14),
+  done: svg('<circle cx="12" cy="12" r="9"/><path d="M8 12l3 3 5-6"/>', 16),
   ok: svg('<circle cx="12" cy="12" r="9"/><path d="M8 12l3 3 5-6"/>', 18, 'style="color:var(--acc);flex:none"'),
   info: svg('<circle cx="12" cy="12" r="9"/><path d="M12 8h.01M11 12h1v5h1"/>', 18, 'style="color:var(--muted);flex:none"'),
 };
@@ -43,6 +44,7 @@ const S = {
   libLast: +localStorage.getItem("fotosort.libLast") || 30,  // naposledy zvolené N, když je zapnuté Vše
   libCard: +localStorage.getItem("fotosort.libCard") || 240,  // šířka karty akce (táhlo dole)
   libSort: localStorage.getItem("fotosort.libSort") || "desc",  // desc / asc = datum focení, edit = poslední úprava
+  libSel: new Set(), libAnchor: "", lastDone: null,  // vybrané akce (cesty) pro hromadné „hotovo“
   scan: null, scanCard: "", scanError: "", cuts: new Set(), names: [], preview: null,
   opts: { sort: true, ai: true, categories: false, strictness: 2 },
   job: null, results: null, update: null, updating: false,
@@ -86,7 +88,7 @@ window.fs = {
 };
 
 function go(screen) { S.screen = screen; closeMenu(); window.scrollTo(0, 0); render(); }
-async function goHome() { S.init = (await call("init")) || S.init; go("library"); }
+async function goHome() { S.init = (await call("init")) || S.init; S.libSel.clear(); go("library"); }
 
 // --- horní lišta ----------------------------------------------------------------------------
 
@@ -127,8 +129,8 @@ function eventInfo(r) {
   const x = /^(?:(\d{4})-(\d{2})-(\d{2})|(\d{2})(\d{2})(\d{2})(?:-\d{2,6})?)(?:_(.+))?$/.exec(r.name);
   const m = x && [x[0], x[1] || `20${x[4]}`, x[2] || x[5], x[3] || x[6], x[7] || ""];
   const s = r.summary;
-  // akce s exporty v _upraveno je hotová, i kdyby ji Fotosort nikdy netřídil
-  const state = r.edited ? "ok" : !r.culled ? "none" : s && s.delete && !s.reviewed ? "review" : "ok";
+  // akce s exporty v _upraveno je hotová, i kdyby ji Fotosort nikdy netřídil; ručně označená taky
+  const state = r.edited || r.manual ? "ok" : !r.culled ? "none" : s && s.delete && !s.reviewed ? "review" : "ok";
   return {
     ...r, state,
     title: m && m[4] ? m[4].replace(/_/g, " ") : r.name,
@@ -136,7 +138,7 @@ function eventInfo(r) {
     shot: m ? `${m[1]}-${m[2]}-${m[3]}` : "",  // akce bez data v názvu se řadí podle úpravy, na konec
     year: m ? m[1] : r.path.split(/[\\/]/).slice(-2)[0],
     short: r.path.split(/[\\/]/).slice(-2).join("\\"),
-    status: state === "review" ? `● Zkontroluj ${n(s.delete)} vyřazených` : state === "ok" ? (s?.reviewed || r.edited ? "✓ Zkontrolováno" : "Roztříděno") : "○ Neroztříděno",
+    status: state === "review" ? `● Zkontroluj ${n(s.delete)} vyřazených` : state === "ok" ? (s?.reviewed || r.edited ? "✓ Zkontrolováno" : r.manual ? "✓ Označeno jako hotové" : "Roztříděno") : "○ Neroztříděno",
   };
 }
 
@@ -186,8 +188,8 @@ function renderLibrary() {
       <span><i class="b-delete"></i>ke smazání</span>
       <span style="margin-left:auto">Zkontrolovat ukáže vyřazené fotky. ⋯ otevře složky v Průzkumníku.</span></div>` : ""}
   </main>
-  ${all.length && grid ? `<footer class="keys lib-foot"><span class="grow"></span><label class="row" style="gap:8px">Velikost
-    <input type="range" min="180" max="480" step="20" value="${S.libCard}" data-lib-card aria-label="Velikost karet akcí" style="width:140px"></label></footer>` : ""}`;
+  ${all.length ? `<footer class="keys lib-foot"><span class="row sel" id="lib-sel" role="status"></span><span class="grow"></span>${grid ? `<label class="row" style="gap:8px">Velikost
+    <input type="range" min="180" max="480" step="20" value="${S.libCard}" data-lib-card aria-label="Velikost karet akcí" style="width:140px"></label>` : ""}</footer>` : ""}`;
   renderRows();
 }
 
@@ -215,13 +217,53 @@ function renderRows() {
       ? `<section class="yr"><h2 class="year">${esc(y)} <span>${cnt(list.length)}</span></h2>${months(list)}</section>`
       : `<div class="ev-grid">${list.map(cardTile).join("")}</div>`).join("")}
       ${rows.length ? "" : '<p class="hint" style="padding:16px 4px">Žádná akce neodpovídá filtru.</p>'}${more}`;
-    coverObserve();
+    coverObserve(); renderSel();
     return;
   }
   box.innerHTML = `<div class="table" role="table" aria-label="Akce">
-    <div class="tr head" role="row"><span role="columnheader">Akce</span><span role="columnheader">Focení</span>
+    <div class="tr head" role="row"><span role="columnheader"><span class="sr">Výběr</span></span><span role="columnheader">Akce</span><span role="columnheader">Focení</span>
       <span role="columnheader">Výsledek třídění</span><span role="columnheader">Stav</span><span role="columnheader" style="text-align:right">Další krok</span></div>
     ${rows.map(rowHtml).join("") || '<p class="hint" style="padding:16px 4px">Žádná akce neodpovídá filtru.</p>'}</div>${more}`;
+  renderSel();
+}
+
+// Zaškrtnutí výběru a ruční „hotovo“: jen u akcí, které Fotosort nepoznal jako hotové sám, nebo už ručně označených.
+const pickHtml = (r) => `<input type="checkbox" class="pick" data-act="lib-pick" data-pick data-path="${esc(r.path)}" aria-label="Vybrat: ${esc(r.title)}">`;
+const doneBtn = (r) => r.state !== "ok" || r.manual
+  ? `<button class="icon-btn done-btn" data-act="lib-done-one" data-path="${esc(r.path)}" aria-pressed="${!!r.manual}"
+      title="${r.manual ? "Označeno jako hotové · kliknutím vrátíš" : "Označit jako roztříděné a zkontrolované"}"
+      aria-label="${r.manual ? "Zrušit označení hotové" : "Označit jako hotové"}: ${esc(r.title)}">${ICON.done}</button>` : "";
+
+function renderSel() {
+  const sel = S.libSel;
+  document.querySelectorAll("[data-pick]").forEach((x) => { x.checked = sel.has(x.dataset.path); x.closest(".ev, .tr")?.classList.toggle("picked", x.checked); });
+  $("#screen main")?.classList.toggle("selecting", sel.size > 0);
+  const f = $("#lib-sel"); if (!f) return;
+  const k = sel.size, recs = S.init.recent.filter((r) => sel.has(r.path));
+  f.innerHTML = !k
+    ? `<button class="btn link" data-act="lib-sel-all" title="Ctrl+A · pak třeba všechny najednou označíš jako hotové">Vybrat zobrazené</button>`
+    : `<b class="num" style="font-weight:600">${n(k)} ${plural(k, "vybraná akce", "vybrané akce", "vybraných akcí")}</b>
+      <button class="btn primary" data-act="lib-done" data-done="1" ${recs.some((r) => !r.manual) ? "" : "disabled"}>Označit jako hotové</button>
+      ${recs.some((r) => r.manual) ? '<button class="btn" data-act="lib-done" data-done="">Zrušit označení</button>' : ""}
+      <button class="btn link" data-act="lib-sel-none">Zrušit výběr <kbd>Esc</kbd></button>`;
+}
+
+function libPick(path, range) {
+  const sel = S.libSel, on = !sel.has(path);
+  const shown = [...document.querySelectorAll("[data-pick]")].map((x) => x.dataset.path);
+  const [a, b] = [shown.indexOf(S.libAnchor), shown.indexOf(path)].sort((x, y) => x - y);
+  for (const p of range && a >= 0 ? shown.slice(a, b + 1) : [path]) on ? sel.add(p) : sel.delete(p);  // Shift = rozsah od posledního kliku
+  S.libAnchor = path; renderSel();
+}
+
+// Ruční „hotovo“ jen v nastavení aplikace: složky ani fotky se nemění.
+async function setDone(paths, done) {
+  const r = await call("set_done", paths, done); if (!r) return;
+  for (const ev of S.init.recent) if (ev.path in r.done) ev.manual = r.done[ev.path];
+  S.lastDone = { paths, done }; S.libSel.clear();
+  renderLibrary();
+  const k = paths.length, what = `${n(k)} ${plural(k, "akce", "akce", "akcí")}`;
+  toast(done ? `Označeno jako hotové: ${what}` : `Zrušeno označení: ${what}`, true, { act: "lib-done-undo", label: "Zpět" });
 }
 
 function rowHtml(r) {
@@ -238,6 +280,7 @@ function rowHtml(r) {
         : `${n(s.good)} · ${n(s.unsure)} · ${n(s.delete)}`}</span>`;
   }
   return `<div class="tr ${r.state === "ok" ? "done" : ""}" role="row">
+    <span role="cell">${pickHtml(r)}</span>
     <span class="cell" role="cell"><span class="name">${esc(r.title)}</span><span class="path mono">${esc(r.short)}</span></span>
     <span class="cell" role="cell"><span>${esc(r.date)}</span><span class="num" style="color:var(--hint)">${s ? `${n(s.total)} fotek` : ""}</span></span>
     <span class="cell" role="cell" style="gap:6px">${split}</span>
@@ -245,7 +288,7 @@ function rowHtml(r) {
     <span class="act" role="cell">
       ${r.culled ? `<button class="btn" data-act="review" data-path="${esc(r.path)}">Zkontrolovat</button>`
                  : `<button class="btn" data-act="cull" data-path="${esc(r.path)}">Roztřídit</button>`}
-      <button class="icon-btn" data-act="menu" data-path="${esc(r.path)}" data-culled="${r.culled ? 1 : ""}" data-delete="${s?.delete ? 1 : ""}" data-summary="${r.results ? 1 : ""}"
+      ${doneBtn(r)}<button class="icon-btn" data-act="menu" data-path="${esc(r.path)}" data-culled="${r.culled ? 1 : ""}" data-delete="${s?.delete ? 1 : ""}" data-summary="${r.results ? 1 : ""}"
         aria-label="Další akce: ${esc(r.title)}" aria-haspopup="menu">${ICON.more}</button></span></div>`;
 }
 
@@ -261,12 +304,12 @@ function cardTile(r) {
   const s = r.summary, next = r.culled ? "Zkontrolovat" : "Roztřídit";
   const meta = [r.date, s ? `${n(s.total)} fotek` : ""].filter(Boolean).join(" · ");
   const flag = { review: "Ke kontrole", none: "Neroztříděno" }[r.state];
-  return `<div class="ev ${flag ? "" : "done"}">
+  return `<div class="ev ${flag ? "" : "done"}">${pickHtml(r)}
     <button class="mosaic" data-act="${r.culled ? "review" : "cull"}" data-path="${esc(r.path)}" data-cover="${esc(r.path)}"
       aria-label="${next}: ${esc(r.title)}">${coverImgs(r.path)}${flag ? `<span class="flag st-${r.state}" aria-hidden="true">${flag}</span>` : ""}<span class="next" aria-hidden="true">${next}</span></button>
     <div class="ev-meta">
       <span class="ev-title"><span class="name" title="${esc(r.short)}">${esc(r.title)}</span>
-        <button class="icon-btn" data-act="menu" data-path="${esc(r.path)}" data-culled="${r.culled ? 1 : ""}" data-delete="${s?.delete ? 1 : ""}" data-summary="${r.results ? 1 : ""}"
+        ${doneBtn(r)}<button class="icon-btn" data-act="menu" data-path="${esc(r.path)}" data-culled="${r.culled ? 1 : ""}" data-delete="${s?.delete ? 1 : ""}" data-summary="${r.results ? 1 : ""}"
           aria-label="Další akce: ${esc(r.title)}" aria-haspopup="menu">${ICON.more}</button></span>
       <span class="hint">${esc(meta)}</span>
       <span class="st-${r.state}" style="font-size:13px">${esc(r.status)}</span></div></div>`;
@@ -1322,7 +1365,15 @@ function undoDialog(folder) {
 // --- akce -----------------------------------------------------------------------------------
 
 async function act(name, el, e = {}) {
+  // při výběru klik na mozaiku vybírá, neotvírá
+  if (S.screen === "library" && S.libSel.size && el.dataset?.cover && (name === "review" || name === "cull")) name = "lib-pick";
   switch (name) {
+    case "lib-pick": libPick(el.dataset.path, e.shiftKey); break;
+    case "lib-sel-all": document.querySelectorAll("[data-pick]").forEach((x) => S.libSel.add(x.dataset.path)); renderSel(); break;
+    case "lib-sel-none": S.libSel.clear(); renderSel(); break;
+    case "lib-done": setDone([...S.libSel], !!el.dataset.done); break;
+    case "lib-done-one": setDone([el.dataset.path], el.getAttribute("aria-pressed") !== "true"); break;
+    case "lib-done-undo": $("#toast").hidden = true; if (S.lastDone) setDone(S.lastDone.paths, !S.lastDone.done); break;
     case "home": if (S.screen === "review" && isSim() && !S.rv.written) leaveSimilarDialog(); else goHome(); break;
     case "leave-similar": modal(""); goHome(); break;
     case "sim-write": writeSimilar(); break;
@@ -1480,9 +1531,14 @@ document.addEventListener("keydown", (e) => {
     return;
   }
   if (S.screen === "review" && !$("#menu")) { rvKey(e); if (e.defaultPrevented) return; }
+  const typing = e.target.closest?.("input:not([type=checkbox]), textarea, select");
+  if (S.screen === "library" && (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "a" && !typing && !$("#modal").innerHTML) {
+    e.preventDefault(); act("lib-sel-all", {}); return;
+  }
   if (e.key !== "Escape") return;
   if ($("#menu")) closeMenu(true);
   else if ($("#modal").innerHTML) closeModal();
+  else if (S.screen === "library" && S.libSel.size) { S.libSel.clear(); renderSel(); }
 });
 document.addEventListener("change", (e) => {
   if (e.target.dataset.libSort == null) return;

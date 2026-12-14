@@ -81,7 +81,8 @@ class Api:
                 continue
             found.append((mtime, ev))
         found.sort(key=lambda t: t[0], reverse=True)
-        return [{"name": ev.name, "path": str(ev), "culled": cull.is_culled(ev),
+        done = prefs.done_set()
+        return [{"name": ev.name, "path": str(ev), "culled": cull.is_culled(ev), "manual": prefs.is_done(str(ev), done),
                  "results": _summary_path(ev).exists(), "summary": _short_summary(ev), "edited": _has_edits(ev), "modified": mtime * 1000}
                 for mtime, ev in found[:limit]]
 
@@ -308,6 +309,14 @@ class Api:
 
     def restore(self, folder: str, photo_id: str) -> dict:
         return self._review_move(review.restore, folder, photo_id)
+
+    def set_done(self, folders: list[str], done: bool) -> dict:
+        """Ruční „hotovo“ u akcí v Knihovně; vrací nový stav všech dotčených složek."""
+        try:
+            now = prefs.set_done(folders, bool(done))
+        except OSError as exc:
+            return {"error": f"Stav se nepodařilo uložit: {exc}"}
+        return {"done": {f: prefs.is_done(f, now) for f in folders}}
 
     def set_reviewed(self, folder: str, reviewed: bool) -> dict:
         try:

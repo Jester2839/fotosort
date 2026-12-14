@@ -20,4 +20,16 @@ def test_prefs_roundtrip(tmp_path, monkeypatch):
     monkeypatch.setattr(prefs, "PATH", tmp_path / "nastaveni.json")
     assert prefs.load() == prefs.DEFAULTS
     prefs.save(root="D:\\Foto", by_year=False, nesmysl=1)
-    assert prefs.load() == {"root": "D:\\Foto", "by_year": False, "setup_done": False}
+    assert prefs.load() == {"root": "D:\\Foto", "by_year": False, "setup_done": False, "done": []}
+
+
+def test_manual_done(tmp_path, monkeypatch):
+    monkeypatch.setattr(prefs, "PATH", tmp_path / "nastaveni.json")
+    a, b = str(tmp_path / "2019" / "190501_Praha"), str(tmp_path / "2019" / "190612_Brno")
+    done = prefs.set_done([a, b], True)
+    assert prefs.is_done(a, done) and prefs.is_done(b, done)
+    prefs.set_done([a, b], True)  # znovu označit = beze změny, žádné duplicity
+    assert prefs.load()["done"] == [a, b]
+    done = prefs.set_done([a], False)
+    assert not prefs.is_done(a, done) and prefs.is_done(b, done)
+    assert prefs.load()["root"] == ""  # ostatní nastavení zůstane

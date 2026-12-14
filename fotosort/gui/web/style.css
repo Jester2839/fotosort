@@ -138,7 +138,7 @@ kbd { font-family: "Cascadia Mono", Consolas, monospace; font-size: 11px; paddin
 
 /* --- knihovna (bez náhledů) --------------------------------------------------------------- */
 .table { display: flex; flex-direction: column; }
-.tr { display: grid; grid-template-columns: minmax(0, 1fr) 150px 240px 200px 150px; gap: 20px; align-items: center;
+.tr { display: grid; grid-template-columns: 16px minmax(0, 1fr) 150px 240px 200px 190px; gap: 20px; align-items: center;
   padding: 0 4px; min-height: 58px; border-bottom: 1px solid var(--line-soft); }
 .tr.head { min-height: 0; padding-bottom: 8px; font-size: 12px; color: var(--hint); border-bottom-color: var(--line); }
 .tr .name { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -308,7 +308,7 @@ kbd.on-light { border-color: #9a9a9a; color: var(--bg); margin-left: 4px; }
   .tile { transition: none; }
 }
 @media (max-width: 1100px) {
-  .tr { grid-template-columns: minmax(0, 1fr) 130px 160px 170px 130px; gap: 12px; }
+  .tr { grid-template-columns: 16px minmax(0, 1fr) 130px 160px 170px 170px; gap: 12px; }
   .split { flex-direction: column; } .split > .aside { width: auto !important; border-top: 1px solid var(--line); }
   .split > .panel-handle, .split > .panel-rail { display: none; }
 }
@@ -360,6 +360,23 @@ select.sort { width: auto; height: 28px; font-size: 13px; padding-left: 10px; }
 .month { margin: 18px 0 12px; font-size: 12px; font-weight: 600; color: var(--hint); text-transform: uppercase; letter-spacing: .06em; }
 .year + .month { margin-top: 4px; }
 .lib-foot { position: sticky; bottom: 0; z-index: 4; }
+.lib-foot .sel { gap: 10px; font-size: 13px; } .lib-foot .btn { height: 28px; }
+
+/* Výběr akcí a ruční „hotovo“: ukáže se až při najetí, ať karty zůstanou čisté. Výběr = bílý obrys jako u fotek. */
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.ev { position: relative; }
+.ev .pick { position: absolute; top: 8px; right: 8px; z-index: 2; width: 20px; height: 20px; border-radius: 50%;
+  border-color: rgba(232, 232, 232, .9); background-color: rgba(22, 22, 22, .6); }
+.pick { opacity: 0; transition: opacity 120ms; }
+.ev:hover .pick, .tr:hover .pick, .pick:focus-visible, .selecting .pick, .pick:checked { opacity: 1; }
+input[type=checkbox].pick:checked, input[type=checkbox].pick:checked:hover { background-color: var(--text); border-color: var(--text); }
+.ev.picked .mosaic { outline: 2px solid var(--text); outline-offset: 2px; }
+.tr.picked { background: var(--line-soft); }
+.selecting .mosaic .next { display: none; }
+.done-btn { opacity: 0; transition: opacity 120ms; }
+.ev:hover .done-btn, .tr:hover .done-btn, .done-btn:focus-visible, .done-btn[aria-pressed="true"] { opacity: 1; }
+.done-btn[aria-pressed="true"] { color: var(--hint); }
+@media (prefers-reduced-motion: reduce) { .pick, .done-btn { transition: none; } }
 .limit .tabs button { padding: 0 10px; }
 .stepper { display: inline-flex; align-items: center; height: 28px; border: 1px solid var(--control); border-radius: 6px; background: var(--field); }
 .stepper .icon-btn { width: 26px; height: 26px; padding: 0; border-radius: 5px; }
