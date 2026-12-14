@@ -316,7 +316,7 @@ kbd.on-light { border-color: #9a9a9a; color: var(--bg); margin-left: 4px; }
 /* --- knihovna: karty s mozaikou ------------------------------------------------------------ */
 .seg { display: flex; gap: 2px; }
 .seg .icon-btn[aria-pressed="true"] { background: var(--line); color: var(--text); }
-.ev-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 28px 20px; }
+.ev-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(var(--card, 240px), 100%), 1fr)); gap: 28px 20px; }
 .ev { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
 .mosaic { position: relative; aspect-ratio: 3 / 2; color: var(--text); display: grid; grid-template-columns: 2fr 1fr; grid-template-rows: 1fr 1fr;
   gap: 2px; padding: 0; border: 0; border-radius: 6px; overflow: hidden; background: var(--photo); }
@@ -355,7 +355,18 @@ select.sort { width: auto; height: 28px; font-size: 13px; padding-left: 10px; }
 .year { display: flex; align-items: baseline; gap: 10px; padding: 8px 0; margin: 8px 0 14px; border-bottom: 1px solid var(--line-soft);
   font-size: 13px; font-weight: 600; color: var(--muted); }
 .year:first-child { margin-top: 0; }
-.year span { font-size: 12px; font-weight: 400; color: var(--hint); }
+.year span, .month span { font-size: 12px; font-weight: 400; color: var(--hint); text-transform: none; letter-spacing: 0; }
+.yr + .yr { margin-top: 16px; }
+.month { margin: 18px 0 12px; font-size: 12px; font-weight: 600; color: var(--hint); text-transform: uppercase; letter-spacing: .06em; }
+.year + .month { margin-top: 4px; }
+.lib-foot { position: sticky; bottom: 0; z-index: 4; }
+.limit .tabs button { padding: 0 10px; }
+.stepper { display: inline-flex; align-items: center; height: 28px; border: 1px solid var(--control); border-radius: 6px; background: var(--field); }
+.stepper .icon-btn { width: 26px; height: 26px; padding: 0; border-radius: 5px; }
+.stepper input { width: 44px; height: 26px; border: 0; background: none; text-align: center; color: var(--text); font: inherit; font-variant-numeric: tabular-nums; }
+.stepper input:focus { outline: none; }
+.stepper:focus-within { border-color: var(--text); }
+.limit:has([data-n="0"][aria-pressed="true"]) .stepper { opacity: .45; }
 
 /* --- postranní panely: táhlo a sbalená lišta ------------------------------------------------- */
 .panel-handle { position: relative; z-index: 3; width: 9px; margin: 0 -4px; flex: none; display: flex; justify-content: center;

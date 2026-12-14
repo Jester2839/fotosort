@@ -29,7 +29,9 @@ const ICON = {
   grid: svg('<rect x="4" y="4" width="7" height="7" rx="1"/><rect x="13" y="4" width="7" height="7" rx="1"/><rect x="4" y="13" width="7" height="7" rx="1"/><rect x="13" y="13" width="7" height="7" rx="1"/>', 16),
   list: svg('<path d="M4 6h16M4 12h16M4 18h16"/>', 16),
   chip: svg('<rect x="5" y="5" width="14" height="14" rx="2"/><path d="M9 1v4M15 1v4M9 19v4M15 19v4M1 9h4M1 15h4M19 9h4M19 15h4"/>', 14),
-  gear: svg('<circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1"/>', 18, 'stroke-width="1.8"'),
+  gear: svg('<path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/>', 18, 'stroke-width="1.8"'),
+  minus: svg('<path d="M5 12h14"/>', 14),
+  plus: svg('<path d="M12 5v14M5 12h14"/>', 14),
   ok: svg('<circle cx="12" cy="12" r="9"/><path d="M8 12l3 3 5-6"/>', 18, 'style="color:var(--acc);flex:none"'),
   info: svg('<circle cx="12" cy="12" r="9"/><path d="M12 8h.01M11 12h1v5h1"/>', 18, 'style="color:var(--muted);flex:none"'),
 };
@@ -38,12 +40,15 @@ const S = {
   init: null, screen: "library", filter: "all", query: "",
   libView: localStorage.getItem("fotosort.libView") === "list" ? "list" : "grid",  // karty s mozaikou / seznam
   libLimit: +localStorage.getItem("fotosort.libLimit") || 0,  // posledních N akcí, 0 = všechny
+  libLast: +localStorage.getItem("fotosort.libLast") || 30,  // naposledy zvolené N, když je zapnuté Vše
+  libCard: +localStorage.getItem("fotosort.libCard") || 240,  // šířka karty akce (táhlo dole)
   libSort: localStorage.getItem("fotosort.libSort") || "desc",  // desc / asc = datum focení, edit = poslední úprava
   scan: null, scanCard: "", scanError: "", cuts: new Set(), names: [], preview: null,
   opts: { sort: true, ai: true, categories: false, strictness: 2 },
   job: null, results: null, update: null, updating: false,
   train: null,  // rozpracovaná kritéria nového tréninku { crit, name }
 };
+const MONTHS = ["Leden", "Únor", "Březen", "Duben", "Květen", "Červen", "Červenec", "Srpen", "Září", "Říjen", "Listopad", "Prosinec"];
 const pct0 = (x) => `${Math.round(x * 100)} %`;
 const dec = (x) => (x == null ? "–" : x.toFixed(2).replace(".", ","));  // model bez .json metadat nemá AUC
 
@@ -146,7 +151,7 @@ function renderLibrary() {
       <button class="btn primary" data-act="import" data-card="${esc(c.path)}">Importovat</button></div>`).join("");
   const tabs = [["all", "Vše"], ["review", "Ke kontrole"], ["none", "Neroztříděné"]].map(([f, label]) =>
     `<button role="tab" aria-selected="${S.filter === f}" data-act="filter" data-f="${f}">${label} <span class="num ${f === "review" && count(f) ? "cnt-acc" : ""}">${n(count(f))}</span></button>`).join("");
-  $("#screen").innerHTML = `<main>
+  $("#screen").innerHTML = `<main style="--card:${S.libCard}px">
     ${updateHtml()}
     ${rootExists ? "" : `<div class="notice warn"><div class="t"><b style="font-weight:400">Knihovna <span class="mono">${esc(root)}</span> neexistuje</b><span>Vytvoří se při prvním importu, nebo vyber jinou.</span></div></div>`}
     <div class="toolbar">
@@ -158,10 +163,15 @@ function renderLibrary() {
     <div class="toolbar">
       <div class="tabs" role="tablist" aria-label="Zobrazit">${tabs}</div>
       <span class="grow"></span>
-      <div class="limit" role="group" aria-label="Počet akcí" title="Napiš číslo, nebo šipky ↑↓ / kolečko myši">
-        <label>Posledních <input type="number" min="1" max="9999" step="1" inputmode="numeric" data-lib-limit
-          value="${S.libLimit || ""}" placeholder="–" aria-label="Počet naposledy změněných akcí, prázdné = všechny"> akcí</label>
-        <button data-act="lib-limit" data-n="0" aria-pressed="${!S.libLimit}">Vše</button></div>
+      <div class="limit" role="group" aria-label="Kolik akcí zobrazit">
+        <span>Zobrazit</span>
+        <span class="tabs"><button data-act="lib-limit" data-n="0" aria-pressed="${!S.libLimit}">Vše</button>
+          <button data-act="lib-limit" data-n="${S.libLimit || S.libLast}" aria-pressed="${!!S.libLimit}">Posledních</button></span>
+        <span class="stepper" title="Šipky ↑↓ nebo kolečko myši mění o 1">
+          <button class="icon-btn" data-act="lib-step" data-d="-1" aria-label="O akci méně">${ICON.minus}</button>
+          <input type="number" min="1" max="9999" step="1" inputmode="numeric" data-lib-limit value="${S.libLimit || S.libLast}"
+            aria-label="Počet naposledy změněných akcí">
+          <button class="icon-btn" data-act="lib-step" data-d="1" aria-label="O akci více">${ICON.plus}</button></span></div>
       <select class="sort" data-lib-sort aria-label="Řadit akce">
         ${[["desc", "Nejnovější focení"], ["asc", "Nejstarší focení"], ["edit", "Poslední úprava"]].map(([v, l]) =>
           `<option value="${v}" ${S.libSort === v ? "selected" : ""}>${l}</option>`).join("")}</select>
@@ -175,7 +185,9 @@ function renderLibrary() {
     ${all.length && !grid ? `<div class="legend"><span><i class="b-good"></i>★★★ výběr</span><span><i class="b-unsure"></i>★ nejisté / bez hodnocení</span>
       <span><i class="b-delete"></i>ke smazání</span>
       <span style="margin-left:auto">Zkontrolovat ukáže vyřazené fotky. ⋯ otevře složky v Průzkumníku.</span></div>` : ""}
-  </main>`;
+  </main>
+  ${all.length && grid ? `<footer class="keys lib-foot"><span class="grow"></span><label class="row" style="gap:8px">Velikost
+    <input type="range" min="180" max="480" step="20" value="${S.libCard}" data-lib-card aria-label="Velikost karet akcí" style="width:140px"></label></footer>` : ""}`;
   renderRows();
 }
 
@@ -195,9 +207,13 @@ function renderRows() {
     <button class="btn" data-act="lib-limit" data-n="0">Zobrazit všechny</button></div>` : "";
   if (S.libView === "grid") {
     // podle data focení po letech, poslední úprava jako jeden seznam (roky by v něm přeskakovaly)
+    const cnt = (k) => `${n(k)} ${plural(k, "akce", "akce", "akcí")}`;
+    const months = (list) => [...Map.groupBy(list, (r) => +r.shot.slice(5, 7) || 0)].map(([m, l]) =>
+      `${m ? `<h3 class="month">${MONTHS[m - 1]} <span>${cnt(l.length)}</span></h3>` : ""}<div class="ev-grid">${l.map(cardTile).join("")}</div>`).join("");
     const groups = S.libSort === "edit" ? [["", rows]] : [...Map.groupBy(rows, (r) => r.year)];
-    box.innerHTML = `${groups.map(([y, list]) => `${y ? `<h2 class="year">${esc(y)} <span>${n(list.length)} ${plural(list.length, "akce", "akce", "akcí")}</span></h2>` : ""}
-      <div class="ev-grid">${list.map(cardTile).join("")}</div>`).join("")}
+    box.innerHTML = `${groups.map(([y, list]) => y
+      ? `<section class="yr"><h2 class="year">${esc(y)} <span>${cnt(list.length)}</span></h2>${months(list)}</section>`
+      : `<div class="ev-grid">${list.map(cardTile).join("")}</div>`).join("")}
       ${rows.length ? "" : '<p class="hint" style="padding:16px 4px">Žádná akce neodpovídá filtru.</p>'}${more}`;
     coverObserve();
     return;
@@ -289,8 +305,11 @@ async function coverPump() {
 function setLimit(v) {
   const x = Math.floor(+v);
   S.libLimit = Number.isFinite(x) && x > 0 ? Math.min(x, 9999) : 0;
-  localStorage.setItem("fotosort.libLimit", S.libLimit);
-  $('.limit [data-act="lib-limit"]')?.setAttribute("aria-pressed", !S.libLimit);
+  if (S.libLimit) S.libLast = S.libLimit;
+  localStorage.setItem("fotosort.libLimit", S.libLimit); localStorage.setItem("fotosort.libLast", S.libLast);
+  const [all, last] = document.querySelectorAll('.limit [data-act="lib-limit"]');
+  if (all) { all.setAttribute("aria-pressed", !S.libLimit); last.setAttribute("aria-pressed", !!S.libLimit); last.dataset.n = S.libLast; }
+  const inp = $("[data-lib-limit]"); if (inp && document.activeElement !== inp) inp.value = S.libLast;
   renderRows();
 }
 
@@ -1322,15 +1341,18 @@ async function act(name, el, e = {}) {
     case "job": go("progress"); break;
     case "filter": S.filter = el.dataset.f; renderLibrary(); break;
     case "panel-fold": panelFold(el.dataset.panelKey); break;
-    case "lib-limit": S.libLimit = +el.dataset.n; localStorage.setItem("fotosort.libLimit", S.libLimit); renderLibrary();
-      $('.limit [data-act="lib-limit"]')?.focus(); break;
+    case "lib-limit": setLimit(el.dataset.n); break;
+    case "lib-step": setLimit(Math.max(1, (S.libLimit || S.libLast) + +el.dataset.d)); break;
     case "lib-view": S.libView = el.dataset.view; localStorage.setItem("fotosort.libView", S.libView); renderLibrary();
       $(`[data-act="lib-view"][data-view="${S.libView}"]`)?.focus(); break;
     case "menu": openMenu(el); break;
     case "import": if (el.dataset.card) startImport(el.dataset.card); break;
     case "root": { const r = await call("choose_root"); if (r) { Object.assign(S.init, { root: r.root, recent: r.recent, rootExists: r.library.exists }); S.lib = r.library;
       if (S.setup && S.lib.by_year != null) S.setup.byYear = S.lib.by_year; render(); } break; }
-    case "settings": S.lib = await call("library_info"); go("settings"); pollDownload(); break;
+    case "settings":
+      if (S.screen === "settings") { settingsBack(); break; }
+      S.back = S.screen; S.lib = await call("library_info"); go("settings"); pollDownload(); break;
+    case "settings-back": settingsBack(); break;
     case "setup-again": startSetup(); break;
     case "setup-skip": finishSetup(); break;
     case "setup-step": S.setup.step = +el.dataset.step; render(); break;
@@ -1471,6 +1493,7 @@ document.addEventListener("input", (e) => {
   if (t.dataset.name != null) { S.names[+t.dataset.name] = t.value; refreshPreview(300); }
   if (t.dataset.search != null) { S.query = t.value; renderRows(); }
   if (t.dataset.libLimit != null) setLimit(t.value);
+  if (t.dataset.libCard != null) { S.libCard = +t.value; localStorage.setItem("fotosort.libCard", S.libCard); $("#screen main").style.setProperty("--card", `${S.libCard}px`); }
   if (t.dataset.trainName != null) S.train.name = t.value;
   if (t.dataset.rvSize != null) { S.rv.size = RV_PREFS.size = +t.value; $(".rv").style.setProperty("--thumb", `${t.value}px`);
     localStorage.setItem("fotosort.review", JSON.stringify(RV_PREFS)); }
@@ -1494,6 +1517,9 @@ document.addEventListener("change", async (e) => {
 });
 
 // --- průvodce prvním spuštěním a Nastavení -------------------------------------------------
+
+// Zpět z Nastavení tam, odkud ho uživatel otevřel; knihovna se načte znovu (mohla se změnit složka).
+function settingsBack() { const b = S.back || "library"; S.back = null; b === "library" ? goHome() : go(b); }
 
 async function loadAiInfo() {
   if (!S.init.ai || S.aiInfo) return;
@@ -1619,7 +1645,7 @@ function renderSetup() {
 function renderSettings() {
   topbar();
   $("#screen").innerHTML = `<main class="setup"><div class="setup-col">
-    <div class="row" style="gap:10px"><button class="icon-btn" data-act="mod" data-mod="library" aria-label="Zpět do knihovny">${ICON.back}</button><h1 class="setup-h" style="font-size:22px">Nastavení</h1></div>
+    <div class="row" style="gap:10px"><button class="icon-btn" data-act="settings-back" aria-label="Zpět">${ICON.back}</button><h1 class="setup-h" style="font-size:22px">Nastavení</h1></div>
     <section class="stack" style="gap:12px"><h2 class="sh">Knihovna</h2>
       <div class="row" style="gap:8px"><span class="input mono" style="flex:1">${esc(S.init.root)}</span><button class="btn" data-act="root">Vybrat…</button></div>
       ${libStatus(S.lib)}</section>
