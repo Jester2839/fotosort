@@ -274,6 +274,9 @@ def cmd_gui(args: argparse.Namespace) -> int:
 
 def main(argv: list[str] | None = None) -> int:
     from . import __version__
+    for stream in (sys.stdout, sys.stderr):  # konzole/roura v cp1252 neumí češtinu: nespadnout na „ř“
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(errors="replace")
     parser = argparse.ArgumentParser(prog="fotosort")
     parser.add_argument("--version", action="version", version=f"Fotosort {__version__}")
     sub = parser.add_subparsers(dest="cmd")
