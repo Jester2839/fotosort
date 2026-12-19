@@ -45,8 +45,10 @@ def _check_release() -> dict:
         return {"available": 0, "reason": f"Aktualizace nejde zkontrolovat: {exc}"}
     if not rel or _ver(rel["tag_name"]) <= _ver("v" + __version__):
         return {"available": 0}
-    notes = [line.strip("-* ").strip() for line in (rel.get("body") or "").splitlines()]
-    return {"available": 1, "version": rel["tag_name"].lstrip("v"), "changes": [n for n in notes if n][:8]}
+    # Odrážky z poznámek k vydání; u automatických bez „by @autor in https://…“.
+    items = re.findall(r"^\s*[-*]\s+(.+?)\s*$", rel.get("body") or "", re.M)
+    notes = [re.sub(r" by @\S+ in \S+$", "", item) for item in items]
+    return {"available": 1, "version": rel["tag_name"].lstrip("v"), "changes": notes[:8]}
 
 
 def _apply_release() -> dict:

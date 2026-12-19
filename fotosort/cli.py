@@ -259,7 +259,9 @@ def cmd_ai(args: argparse.Namespace) -> int:
         models.install_libs(ids, quiet=False, cpu=True)
     models._download(ids, quiet=False)
     if models.DOWNLOAD["error"]:
-        print(f"\nNepovedlo se: {models.DOWNLOAD['error']}\nFotosort to zkusí znovu v Nastavení → AI modely.")
+        print(f"\nNepovedlo se: {models.DOWNLOAD['error']}\nStáhnout jde i později z appky: Nastavení → AI modely.")
+        if args.pauza:  # instalátor: okno konzole by se hned zavřelo a chyba by nešla přečíst
+            input("\nZavři Enterem…")
         return 1
     print("\nAI je připravená.")
     return 0
@@ -306,6 +308,7 @@ def main(argv: list[str] | None = None) -> int:
     a = sub.add_parser("ai", help="nainstalovat AI knihovny (torch: NVIDIA/CPU) a stáhnout modely")
     a.add_argument("components", nargs="*", help="aesthetic, eyes (výchozí obě)")
     a.add_argument("--cpu", action="store_true", help="torch jen pro procesor i s kartou NVIDIA")
+    a.add_argument("--pauza", action="store_true", help=argparse.SUPPRESS)  # pro instalátor
     a.set_defaults(func=cmd_ai)
 
     g = sub.add_parser("gui", help="spustit okno aplikace (výchozí bez příkazu)")

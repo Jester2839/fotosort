@@ -42,5 +42,5 @@ def test_check_installed_uses_releases(tmp_path, monkeypatch):
     releases = [rel("android-v9.0.0"), rel("v1.0.0"), rel("v0.9.0")]
     monkeypatch.setattr(updater.urllib.request, "urlopen", lambda req, timeout: io.BytesIO(json.dumps(releases).encode()))
     assert updater.check() == {"available": 0}
-    releases += [rel("v2.0.0", draft=True), rel("v1.10.0", body="- Rychlejší import\n\n- Oprava náhledů")]
+    releases += [rel("v2.0.0", draft=True), rel("v1.10.0", body="## Co je nového\n- Rychlejší import\n\n* Oprava náhledů by @Jester2839 in https://github.com/x/pull/1\n**Full Changelog**: x")]
     assert updater.check() == {"available": 1, "version": "1.10.0", "changes": ["Rychlejší import", "Oprava náhledů"]}
