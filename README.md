@@ -2,6 +2,8 @@
 
 # fotosort
 
+> Telefonní appka na fotky sponzorů ze zápasu je samostatný projekt ve složce [`sponzori/`](sponzori/README.md), s desktopovým Fotosortem nemá nic společného.
+
 Import fotek ze Sony a6700 do knihovny `_Foto` a hrubé třídění pro Lightroom Classic.
 
 ## Instalace

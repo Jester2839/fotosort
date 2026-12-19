@@ -38,10 +38,14 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -80,8 +84,10 @@ class Vm(app: Application) : AndroidViewModel(app) {
     var albums by mutableStateOf<List<Album>?>(null)
     var progress by mutableStateOf<Pair<Int, Int>?>(null)
     var scored by mutableStateOf<List<Scored>?>(null)
+    var best by mutableStateOf(IntArray(0))
+    var mode by mutableStateOf(Mode.BOTH)
     var message by mutableStateOf<String?>(null)
-    var threshold by mutableFloatStateOf(80f)
+    var threshold by mutableFloatStateOf(300f) // na ukázkách ze zápasu měla nejhorší fotka ~450
     var pending: List<Scored> = emptyList()
     var update by mutableStateOf<Update?>(null)
 
@@ -99,13 +105,13 @@ class Vm(app: Application) : AndroidViewModel(app) {
             val done = AtomicInteger()
             progress = 0 to photos.size
             val res = withContext(Dispatchers.Default) {
-                photos.map { (id, taken) ->
-                    async {
-                        cr.score(id, taken).also { progress = done.incrementAndGet() to photos.size }
-                    }
+                photos.map { id ->
+                    async { cr.score(id).also { progress = done.incrementAndGet() to photos.size } }
                 }.awaitAll()
             }
-            scored = res.filterNotNull()
+            val ok = res.filterNotNull()
+            best = withContext(Dispatchers.Default) { bestOfGroup(ok, sponsorKeys(ok)) }
+            scored = ok
             progress = null
         }
     }
@@ -166,7 +172,7 @@ fun App(vm: Vm = viewModel()) {
                 val albums = vm.albums
                 when {
                     !granted -> Centered {
-                        Text("Fotosort potřebuje vidět fotky v galerii. Zvol „Povolit vše“, ne jen vybrané.")
+                        Text("Appka potřebuje vidět fotky v galerii. Zvol „Povolit vše“, ne jen vybrané.")
                         Button(onClick = { askPermission.launch(Manifest.permission.READ_MEDIA_IMAGES) }) {
                             Text("Povolit přístup k fotkám")
                         }
@@ -202,7 +208,7 @@ private fun Centered(content: @Composable () -> Unit) {
 @Composable
 private fun AlbumList(albums: List<Album>, onPick: (String) -> Unit) {
     Text("Které album roztřídit?", style = MaterialTheme.typography.headlineSmall)
-    Text("Fotosort v${BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(bottom = 8.dp))
+    Text("Sponzoři v${BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(bottom = 8.dp))
     LazyColumn {
         items(albums, key = { it.name }) { a ->
             ListItem(
@@ -214,15 +220,27 @@ private fun AlbumList(albums: List<Album>, onPick: (String) -> Unit) {
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun Review(vm: Vm, scored: List<Scored>, onMove: (IntentSender) -> Unit) {
-    val picked = remember(scored, vm.threshold) { pick(scored, vm.threshold.toDouble()) }
+    val picked = remember(scored, vm.best, vm.mode, vm.threshold) { pick(scored, vm.best, vm.mode, vm.threshold.toDouble()) }
+    val sponsors = remember(vm.best) { vm.best.toSet().size }
     Column(Modifier.fillMaxSize()) {
         Text("${picked.size} z ${scored.size} fotek půjde do alba $TARGET_ALBUM", style = MaterialTheme.typography.titleMedium)
-        val blurry = picked.count { it.sharp < vm.threshold }
-        Text("Rozmazané: $blurry · navíc podobné (série, stejný záběr nebo sponzor): ${picked.size - blurry}")
-        Text("Rozmazané: ostrost pod ${vm.threshold.toInt()} (číslo na náhledu je ostrost fotky)")
-        Slider(value = vm.threshold, onValueChange = { vm.threshold = it }, valueRange = 0f..400f)
+        Text("Rozpoznaných sponzorů: $sponsors. Od každého zůstane aspoň jedna fotka.")
+        SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
+            Mode.entries.forEachIndexed { i, m ->
+                SegmentedButton(
+                    selected = vm.mode == m,
+                    onClick = { vm.mode = m },
+                    shape = SegmentedButtonDefaults.itemShape(i, Mode.entries.size),
+                ) { Text(m.label) }
+            }
+        }
+        if (vm.mode.blur) {
+            Text("Rozmazané: ostrost pod ${vm.threshold.toInt()} (číslo na náhledu je ostrost fotky)")
+            Slider(value = vm.threshold, onValueChange = { vm.threshold = it }, valueRange = 0f..2000f)
+        }
         LazyVerticalGrid(GridCells.Adaptive(96.dp), Modifier.weight(1f)) {
             items(picked, key = { it.id }) { Thumb(it) }
         }

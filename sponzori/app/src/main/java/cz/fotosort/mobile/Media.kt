@@ -37,28 +37,30 @@ fun ContentResolver.targetPath(): String {
     return "Pictures/$TARGET_ALBUM/"
 }
 
-/** (id, čas pořízení v ms) všech fotek v albu, od nejstarší. */
-fun ContentResolver.photos(album: String): List<Pair<Long, Long>> {
-    val out = ArrayList<Pair<Long, Long>>()
-    val proj = arrayOf(Media._ID, Media.DATE_TAKEN, Media.DATE_ADDED)
-    query(Media.EXTERNAL_CONTENT_URI, proj, "${Media.BUCKET_DISPLAY_NAME}=?", arrayOf(album), null)?.use { c ->
-        while (c.moveToNext()) {
-            val taken = c.getLong(1).takeIf { it > 0 } ?: (c.getLong(2) * 1000)
-            out.add(c.getLong(0) to taken)
-        }
-    }
-    return out.sortedBy { it.second }
+/** Id všech fotek v albu, od nejstarší. */
+fun ContentResolver.photos(album: String): List<Long> {
+    val out = ArrayList<Long>()
+    query(Media.EXTERNAL_CONTENT_URI, arrayOf(Media._ID), "${Media.BUCKET_DISPLAY_NAME}=?", arrayOf(album), "${Media.DATE_TAKEN} ASC")
+        ?.use { c -> while (c.moveToNext()) out.add(c.getLong(0)) }
+    return out
 }
 
 private val ocr by lazy { TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS) }
 
-/** Dekóduje náhled ~1024 px pro čtení textu, zmenší na ~512 px a spočítá ostrost + hash. Vadný soubor vrátí null. */
-fun ContentResolver.score(id: Long, taken: Long): Scored? = try {
+/**
+ * Dekóduje náhled s delší stranou 1024 px (na tuhle velikost jsou vyladěné prahy), přečte text
+ * a na polovině spočítá ostrost. Vadný soubor vrátí null; když selže jen OCR, fotka zůstane bez textu.
+ */
+fun ContentResolver.score(id: Long): Scored? = try {
     val big = ImageDecoder.decodeBitmap(ImageDecoder.createSource(this, uriOf(id))) { dec, info, _ ->
         dec.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
-        dec.setTargetSampleSize(max(1, max(info.size.width, info.size.height) / 1024))
+        val s = 1024.0 / max(info.size.width, info.size.height)
+        if (s < 1) dec.setTargetSize((info.size.width * s).toInt(), (info.size.height * s).toInt())
     }
-    val words = runCatching { tokens(Tasks.await(ocr.process(InputImage.fromBitmap(big, 0))).text) }.getOrDefault(emptySet())
+    val lines = runCatching {
+        Tasks.await(ocr.process(InputImage.fromBitmap(big, 0))).textBlocks.flatMap { it.lines }
+            .mapNotNull { l -> l.boundingBox?.let { Line(l.text, it.top, it.bottom) } }
+    }.getOrDefault(emptyList())
     val bmp = Bitmap.createScaledBitmap(big, max(1, big.width / 2), max(1, big.height / 2), true)
     big.recycle()
     val w = bmp.width
@@ -70,7 +72,7 @@ fun ContentResolver.score(id: Long, taken: Long): Scored? = try {
         val c = px[it]
         (299 * (c shr 16 and 255) + 587 * (c shr 8 and 255) + 114 * (c and 255)) / 1000
     }
-    Scored(id, taken, lapVar(gray, w, h), dhash(gray, w, h), words)
+    Scored(id, lapVar(gray, w, h), lines)
 } catch (e: Exception) {
     null
 }

@@ -11,10 +11,11 @@ android {
     defaultConfig {
         applicationId = "cz.fotosort.mobile"
         minSdk = 33 // READ_MEDIA_IMAGES; cílem je Galaxy S25 (Android 15)
+        // applicationId zůstává z dřívější „Fotosort Android“, aby šla nová verze nainstalovat přes starou
         targetSdk = 35
         ndk { abiFilters += "arm64-v8a" } // jen 64bit ARM telefony (S25); ML Kit jinak přibalí všechny architektury
         // Verzi měníš jen tady; versionCode se z ní dopočítá (1.2.3 → 10203), workflow z ní udělá release.
-        versionName = "1.1.1"
+        versionName = "2.0.0"
         versionCode = versionName!!.split(".").fold(0) { acc, p -> acc * 100 + p.toInt() }
     }
 

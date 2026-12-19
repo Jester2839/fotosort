@@ -11,5 +11,5 @@ dependencyResolutionManagement {
         mavenCentral()
     }
 }
-rootProject.name = "fotosort-android"
+rootProject.name = "sponzori"
 include(":app")
