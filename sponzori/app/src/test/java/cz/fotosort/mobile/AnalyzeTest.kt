@@ -24,9 +24,11 @@ class AnalyzeTest {
     fun staticBannersAboveAreIgnoredAndBestPhotoAlwaysStays() {
         fun photo(id: Long, sharp: Double, led: String) =
             Scored(id, sharp, listOf(Line("VAHALA SERVISING", 100, 140), Line(led, 500, 600)))
-        val photos = listOf(photo(1, 10.0, "MIROS"), photo(2, 900.0, "MIROS"), photo(3, 5.0, "PUMA"))
+        // MIROS musí být na < 40 % alba, jinak by ho appka správně považovala za statický banner
+        val others = listOf("GASCO", "KVIS", "LOTUS").mapIndexed { i, s -> photo(10L + i, 500.0, s) }
+        val photos = listOf(photo(1, 10.0, "MIROS"), photo(2, 900.0, "MIROS"), photo(3, 5.0, "PUMA")) + others
         val keys = sponsorKeys(photos)
-        assertEquals(listOf(setOf("MIROS"), setOf("MIROS"), setOf("PUMA")), keys)
+        assertEquals(listOf(setOf("MIROS"), setOf("MIROS"), setOf("PUMA")), keys.take(3))
         val best = bestOfGroup(photos, keys)
         // jediná fotka PUMA zůstane, i když je nejrozmazanější
         assertEquals(listOf(1L), pick(photos, best, Mode.BOTH, blurBelow = 1000.0).map { it.id })
