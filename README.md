@@ -1,38 +1,61 @@
 <img src="docs/logo.png" width="96" alt="">
 
-# fotosort
+# Fotosort
 
-Import fotek ze Sony a6700 do knihovny `_Foto` a hrubé třídění pro Lightroom Classic.
+Import fotek z SD karty do přehledné knihovny a hrubé třídění pro Lightroom Classic.
+Všechno běží v počítači, lokální AI nic neposílá na internet.
 
-## Instalace
+## Instalace (Windows 10/11)
 
-```
-py -m venv .venv
-.venv\Scripts\activate
-pip install -r requirements.txt
-```
+1. Stáhni `Fotosort-Setup-<verze>.exe` z [Releases](https://github.com/Jester2839/fotosort/releases/latest) a spusť ho.
+   Windows může ukázat „Systém Windows ochránil váš počítač“ (instalačka není podepsaná): **Další informace → Přesto spustit**.
+2. Vyber složku a součásti. Nepotřebuje práva správce, instaluje se do `%LOCALAPPDATA%\Programs\Fotosort`.
+   - **Fotosort** (vždy): import, technické třídění (ostrost, série, expozice), knihovna. Instalačka má kolem 60 MB.
+   - **AI hodnocení fotek**: stáhne se během instalace. S kartou NVIDIA verze pro grafiku (~2,5 GB), jinak pro procesor (~0,3 GB),
+     k tomu model 0,9 GB. Bez NVIDIA karty AI funguje taky, jen pomaleji.
+   - **Zavřené oči**: ~0,1 GB.
+   Když AI nevybereš nebo stažení selže (třeba offline), doinstaluješ ji později v appce: **Nastavení → AI modely → Stáhnout teď**.
+3. Při prvním spuštění tě provede průvodce: kde máš fotky, jak pojmenovávat akce a stažení AI modelů.
 
-## Aplikace (okno)
+Potřebuje Microsoft Edge WebView2 (ve Windows 11 a aktualizovaných Windows 10 už je).
 
-```
-python -m fotosort            # spustí okno
-python -m fotosort zastupce   # jednou: zástupce Fotosort na ploše a ve Startu (bez konzole)
-```
+**Aktualizace:** appka se při startu podívá na GitHub. Když je novější verze, nabídne „Aktualizovat a restartovat“:
+stáhne novou instalačku, nainstaluje ji potichu přes starou a znovu se otevře. Nastavení, modely i fotky zůstanou.
 
-Zástupce spouští `pythonw -m fotosort` přímo ze složky repozitáře, nic se nebuilduje.
-Výpisy a chyby okna jdou pak do `%LOCALAPPDATA%\fotosort\fotosort.log`.
+**Odinstalace:** Nastavení Windows → Aplikace → Fotosort. Fotky se nemažou; nastavení a modely zůstanou
+v `%LOCALAPPDATA%\fotosort` (smaž ručně, jestli je nechceš).
 
-**Aktualizace:** při startu se appka podívá na GitHub (`git fetch`). Když je tam novější verze,
-nabídne „Aktualizovat a restartovat“: udělá `git pull --ff-only`, doinstaluje závislosti, pokud se
-změnily `requirements*.txt`, a spustí se znovu. Neuložené změny v kódu aktualizaci zablokují.
+## Jak to funguje
 
 Start → Import z karty (rozdělení na akce, názvy, kontrola místa) → průběh → hotovo.
 Druhá cesta: „Roztřídit existující složku“ (fotky z kořene akce přesune do `_vyber`; když už je akce v Lightroomu, nejdřív ji z katalogu odeber).
 Na startu je seznam naposledy změněných akcí. Na konci jsou tlačítka Otevřít složku,
 Otevřít `_vyber`, Prohlédnout `_ke_smazani`, Přesunout `_ke_smazani` do Koše (s potvrzením) a Vrátit třídění.
-Cesta k Lightroomu pro tlačítko „Otevřít Lightroom“ je v `config.py` (`LIGHTROOM_EXE`).
+Tlačítko „Otevřít Lightroom“ hledá Lightroom Classic ve výchozí složce instalace (`LIGHTROOM_EXE` v `config.py`).
 
-Potřebuje Python 3.11–3.14 a Microsoft Edge WebView2 (ve Windows 11 je vestavěný).
+Výpisy a chyby okna jdou do `%LOCALAPPDATA%\fotosort\fotosort.log`.
+
+## Vývoj (ze zdrojáků)
+
+```
+py -m venv .venv
+.venv\Scripts\activate
+pip install -r requirements.txt
+python -m fotosort ai           # AI knihovny (torch podle karty) a modely; nebo pip install -r requirements-ai.txt
+python -m fotosort              # okno
+python -m fotosort zastupce     # zástupce na ploše a ve Startu (pythonw ze složky repozitáře)
+python -m fotosort --version
+```
+
+Potřebuje Python 3.11–3.14. Appka spuštěná z git repozitáře se aktualizuje přes `git pull --ff-only`
+(a doinstaluje závislosti, když se změnily `requirements*.txt`); neuložené změny v kódu aktualizaci zablokují.
+
+### Vydání nové verze
+
+1. Zvyš `__version__` ve `fotosort/__init__.py` a commitni do `main`.
+2. `git tag v1.0.1 && git push origin v1.0.1`, nebo na GitHubu **Actions → Release → Run workflow** (tag vytvoří samo podle `__version__`).
+3. Workflow `.github/workflows/release.yml` na Windows sestaví instalačku (`installer/build.ps1`: přibalený Python 3.12 +
+   základní knihovny + Inno Setup `installer/fotosort.iss`) a nahraje ji do Releases. Na pull requestu jen zkušební build.
 
 ## Import z karty (terminál)
 
@@ -52,7 +75,7 @@ Co se stane:
 
 Soubory se přejmenují na `260703_143502_DSC01234.ARW` (čas pořízení + původní název), takže RAW+JPG drží spolu, řadí se chronologicky a nevadí přetočení počítadla Sony.
 
-Nastavení (cesta ke knihovně, mezera mezi akcemi, podsložky) je v `fotosort/config.py`.
+Cesta ke knihovně je v Nastavení appky; mezera mezi akcemi, podsložky a prahy třídění v `fotosort/config.py`.
 
 Po importu se appka zeptá, jestli nové akce rovnou roztřídit.
 

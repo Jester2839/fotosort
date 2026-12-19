@@ -2,7 +2,8 @@
 
 from pathlib import Path
 
-LIBRARY_ROOT = Path(r"C:\Users\jakub\OneDrive\Dokumenty\_Foto")
+# Jen výchozí návrh pro průvodce prvním spuštěním; skutečná cesta je v Nastavení (prefs.py).
+LIBRARY_ROOT = Path.home() / "Pictures" / "Fotky"
 
 # RAW běžných značek; náhled se bere z vloženého JPEG (rawpy/LibRaw). Sony, Nikon, Canon, Fuji,
 # Olympus/OM, Panasonic, Pentax, Samsung, Adobe DNG (i z mobilů).
