@@ -1,0 +1,36 @@
+name: Android APK
+
+on:
+  push:
+    paths:
+      - "android/**"
+      - ".github/workflows/android.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.9"
+      - name: Test and build
+        run: gradle -p android test assembleDebug --no-daemon
+      - name: Publish APK to release android-latest
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view android-latest >/dev/null 2>&1 || gh release create android-latest \
+            --prerelease --target "$GITHUB_SHA" \
+            --title "Fotosort Android (poslední build)" \
+            --notes "Debug APK z poslední změny v android/. Stáhni fotosort-android.apk a nainstaluj."
+          cp android/app/build/outputs/apk/debug/app-debug.apk fotosort-android.apk
+          gh release upload android-latest fotosort-android.apk --clobber

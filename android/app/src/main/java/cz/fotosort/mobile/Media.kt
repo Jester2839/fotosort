@@ -1,0 +1,59 @@
+package cz.fotosort.mobile
+
+import android.content.ContentResolver
+import android.content.ContentUris
+import android.graphics.ImageDecoder
+import android.net.Uri
+import android.provider.MediaStore.Images.Media
+import kotlin.math.max
+
+const val TARGET_ALBUM = "KeSmazani"
+
+class Album(val name: String, val count: Int)
+
+fun uriOf(id: Long): Uri = ContentUris.withAppendedId(Media.EXTERNAL_CONTENT_URI, id)
+
+fun ContentResolver.albums(): List<Album> {
+    val counts = HashMap<String, Int>()
+    query(Media.EXTERNAL_CONTENT_URI, arrayOf(Media.BUCKET_DISPLAY_NAME), null, null, null)?.use { c ->
+        while (c.moveToNext()) {
+            val name = c.getString(0) ?: continue
+            counts.merge(name, 1, Int::plus)
+        }
+    }
+    counts.remove(TARGET_ALBUM)
+    return counts.map { Album(it.key, it.value) }.sortedByDescending { it.count }
+}
+
+/** (id, čas pořízení v ms) všech fotek v albu, od nejstarší. */
+fun ContentResolver.photos(album: String): List<Pair<Long, Long>> {
+    val out = ArrayList<Pair<Long, Long>>()
+    val proj = arrayOf(Media._ID, Media.DATE_TAKEN, Media.DATE_ADDED)
+    query(Media.EXTERNAL_CONTENT_URI, proj, "${Media.BUCKET_DISPLAY_NAME}=?", arrayOf(album), null)?.use { c ->
+        while (c.moveToNext()) {
+            val taken = c.getLong(1).takeIf { it > 0 } ?: (c.getLong(2) * 1000)
+            out.add(c.getLong(0) to taken)
+        }
+    }
+    return out.sortedBy { it.second }
+}
+
+/** Dekóduje zmenšený náhled (~512 px) a spočítá ostrost + hash. Vadný soubor vrátí null. */
+fun ContentResolver.score(id: Long, taken: Long): Scored? = try {
+    val bmp = ImageDecoder.decodeBitmap(ImageDecoder.createSource(this, uriOf(id))) { dec, info, _ ->
+        dec.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+        dec.setTargetSampleSize(max(1, max(info.size.width, info.size.height) / 512))
+    }
+    val w = bmp.width
+    val h = bmp.height
+    val px = IntArray(w * h)
+    bmp.getPixels(px, 0, w, 0, 0, w, h)
+    bmp.recycle()
+    val gray = IntArray(w * h) {
+        val c = px[it]
+        (299 * (c shr 16 and 255) + 587 * (c shr 8 and 255) + 114 * (c and 255)) / 1000
+    }
+    Scored(id, taken, lapVar(gray, w, h), dhash(gray, w, h))
+} catch (e: Exception) {
+    null
+}
