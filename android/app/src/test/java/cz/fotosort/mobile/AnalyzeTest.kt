@@ -19,9 +19,24 @@ class AnalyzeTest {
             Scored(3, 2_000, 250.0, 0b1011),
         )
         val far = Scored(4, 600_000, 500.0, -1L) // samostatná ostrá, jiný obsah
-        val blurry = Scored(5, 1_200_000, 10.0, 0L) // samostatná rozmazaná
+        val blurry = Scored(5, 1_200_000, 10.0, 0x7FFF_0000_0000L) // samostatná rozmazaná, jiný záběr
         val picked = pick(series + far + blurry, blurBelow = 60.0).map { it.id }
         assertEquals(listOf(1L, 3L, 5L), picked)
+    }
+
+    @Test
+    fun sameSponsorHoursApartIsGroupedByTextOrComposition() {
+        val a = Scored(1, 0, 100.0, 0L, tokens("Kaufland – akce týdne!"))
+        val other = Scored(2, 3_600_000, 500.0, -1L, tokens("Budvar 12°"))
+        val b = Scored(3, 7_200_000, 300.0, 0x0FL, tokens("KAUFLAND akce TÝDNE"))
+        val sameShot = Scored(4, 10_800_000, 50.0, 0x01L) // stejný záběr jako a, bez textu
+        assertEquals(listOf(1L, 4L), pick(listOf(a, other, b, sameShot), blurBelow = 0.0).map { it.id })
+    }
+
+    @Test
+    fun differentSponsorsAreNotGrouped() {
+        assertTrue(!sameText(tokens("Kaufland akce"), tokens("Lidl akce")))
+        assertTrue(!sameText(tokens("AKCE"), tokens("AKCE SLEVA BUDVAR")))
     }
 
     @Test

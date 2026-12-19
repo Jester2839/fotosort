@@ -2,11 +2,12 @@ package cz.fotosort.mobile
 
 import kotlin.math.max
 
-class Scored(val id: Long, val taken: Long, val sharp: Double, val hash: Long)
+class Scored(val id: Long, val taken: Long, val sharp: Double, val hash: Long, val words: Set<String> = emptySet())
 
 private const val BURST_MS = 2_000L // takhle rychle po sobě je to série vždy, i když se hýbe objekt
 private const val SERIES_GAP_MS = 10_000L
 private const val SERIES_MAX_DIST = 20 // z 64 bitů dHash; 12 bylo moc přísné na pohyb ruky a lidí
+private const val SAME_SHOT_DIST = 10 // stejný záběr kdykoli v albu (bez časové blízkosti musí být přísnější)
 
 /** Rozptyl Laplaciánu šedotónového obrazu: čím nižší, tím víc rozmazané. */
 fun lapVar(g: IntArray, w: Int, h: Int): Double {
@@ -48,29 +49,43 @@ fun dhash(g: IntArray, w: Int, h: Int): Long {
     return bits
 }
 
+/** Slova z OCR, podle kterých se pozná stejný sponzor: jen písmena/číslice, aspoň 3 znaky, velkými. */
+fun tokens(text: String): Set<String> =
+    text.uppercase().split(Regex("[^\\p{L}\\p{N}]+")).filter { it.length >= 3 }.toSet()
+
+/** Stejný sponzor: aspoň polovina slov společná (Jaccard), a u jednoslovných nápisů přesná shoda. */
+fun sameText(a: Set<String>, b: Set<String>): Boolean {
+    if (a.isEmpty() || b.isEmpty()) return false
+    val common = a.count { it in b }
+    if (a.size == 1 || b.size == 1) return a == b && a.first().length >= 4
+    return common * 2 >= a.size + b.size - common
+}
+
 /**
- * Co jde do „Ke smazání“: všechny rozmazané + z každé série (po sobě jdoucí podobné snímky
- * do 2 s, nebo do 10 s a podobné) vše kromě nejostřejšího. `all` musí být seřazené podle času.
+ * Co jde do „Smazat“: všechny rozmazané + z každé skupiny podobných vše kromě nejostřejšího.
+ * Podobné = série (do 2 s, nebo do 10 s a podobné), stejný záběr kdykoli v albu, nebo stejný text na fotce.
+ * `all` musí být seřazené podle času.
  */
 fun pick(all: List<Scored>, blurBelow: Double): List<Scored> {
-    val out = HashSet<Scored>()
-    var group = ArrayList<Scored>()
-    fun flush() {
-        if (group.size > 1) {
-            val best = group.maxBy { it.sharp }
-            group.filterTo(out) { it !== best }
-        }
-        group = ArrayList()
+    val parent = IntArray(all.size) { it }
+    fun root(i: Int): Int { var r = i; while (parent[r] != r) r = parent[r]; parent[i] = r; return r }
+    fun join(i: Int, j: Int) { parent[root(i)] = root(j) }
+    fun dist(a: Scored, b: Scored) = java.lang.Long.bitCount(a.hash xor b.hash)
+
+    for (i in 1 until all.size) {
+        val gap = all[i].taken - all[i - 1].taken
+        if (gap <= BURST_MS || gap <= SERIES_GAP_MS && dist(all[i], all[i - 1]) <= SERIES_MAX_DIST) join(i, i - 1)
     }
-    for (s in all) {
-        val prev = group.lastOrNull()
-        val gap = if (prev == null) Long.MAX_VALUE else s.taken - prev.taken
-        val sameSeries = prev != null && (gap <= BURST_MS ||
-            gap <= SERIES_GAP_MS && java.lang.Long.bitCount(s.hash xor prev.hash) <= SERIES_MAX_DIST)
-        if (prev != null && !sameSeries) flush()
-        group.add(s)
+    // shortcut: O(n²) párů, pro ~2000 fotek ~2 mil. porovnání (zlomek sekundy); na desítky tisíc by chtělo index
+    for (i in all.indices) for (j in i + 1 until all.size) {
+        if (dist(all[i], all[j]) <= SAME_SHOT_DIST || sameText(all[i].words, all[j].words)) join(i, j)
     }
-    flush()
-    all.filterTo(out) { it.sharp < blurBelow }
-    return all.filter { it in out }
+
+    val out = HashSet<Int>()
+    all.indices.groupBy(::root).values.forEach { g ->
+        val best = g.maxBy { all[it].sharp }
+        g.filterTo(out) { it != best }
+    }
+    all.indices.filterTo(out) { all[it].sharp < blurBelow }
+    return all.indices.filter { it in out }.map { all[it] }
 }

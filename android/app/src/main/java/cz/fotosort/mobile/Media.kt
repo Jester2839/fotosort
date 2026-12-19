@@ -2,7 +2,12 @@ package cz.fotosort.mobile
 
 import android.content.ContentResolver
 import android.content.ContentUris
+import android.graphics.Bitmap
 import android.graphics.ImageDecoder
+import com.google.android.gms.tasks.Tasks
+import com.google.mlkit.vision.common.InputImage
+import com.google.mlkit.vision.text.TextRecognition
+import com.google.mlkit.vision.text.latin.TextRecognizerOptions
 import android.net.Uri
 import android.provider.MediaStore.Images.Media
 import kotlin.math.max
@@ -45,12 +50,17 @@ fun ContentResolver.photos(album: String): List<Pair<Long, Long>> {
     return out.sortedBy { it.second }
 }
 
-/** Dekóduje zmenšený náhled (~512 px) a spočítá ostrost + hash. Vadný soubor vrátí null. */
+private val ocr by lazy { TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS) }
+
+/** Dekóduje náhled ~1024 px pro čtení textu, zmenší na ~512 px a spočítá ostrost + hash. Vadný soubor vrátí null. */
 fun ContentResolver.score(id: Long, taken: Long): Scored? = try {
-    val bmp = ImageDecoder.decodeBitmap(ImageDecoder.createSource(this, uriOf(id))) { dec, info, _ ->
+    val big = ImageDecoder.decodeBitmap(ImageDecoder.createSource(this, uriOf(id))) { dec, info, _ ->
         dec.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
-        dec.setTargetSampleSize(max(1, max(info.size.width, info.size.height) / 512))
+        dec.setTargetSampleSize(max(1, max(info.size.width, info.size.height) / 1024))
     }
+    val words = runCatching { tokens(Tasks.await(ocr.process(InputImage.fromBitmap(big, 0))).text) }.getOrDefault(emptySet())
+    val bmp = Bitmap.createScaledBitmap(big, max(1, big.width / 2), max(1, big.height / 2), true)
+    big.recycle()
     val w = bmp.width
     val h = bmp.height
     val px = IntArray(w * h)
@@ -60,7 +70,7 @@ fun ContentResolver.score(id: Long, taken: Long): Scored? = try {
         val c = px[it]
         (299 * (c shr 16 and 255) + 587 * (c shr 8 and 255) + 114 * (c and 255)) / 1000
     }
-    Scored(id, taken, lapVar(gray, w, h), dhash(gray, w, h))
+    Scored(id, taken, lapVar(gray, w, h), dhash(gray, w, h), words)
 } catch (e: Exception) {
     null
 }

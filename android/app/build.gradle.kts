@@ -13,7 +13,7 @@ android {
         minSdk = 33 // READ_MEDIA_IMAGES; cílem je Galaxy S25 (Android 15)
         targetSdk = 35
         // Verzi měníš jen tady; versionCode se z ní dopočítá (1.2.3 → 10203), workflow z ní udělá release.
-        versionName = "1.0.0"
+        versionName = "1.1.0"
         versionCode = versionName!!.split(".").fold(0) { acc, p -> acc * 100 + p.toInt() }
     }
 
@@ -43,5 +43,6 @@ dependencies {
     implementation("androidx.activity:activity-compose:1.9.3")
     implementation("androidx.compose.material3:material3")
     implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.8.7")
+    implementation("com.google.mlkit:text-recognition:16.0.1") // offline model přibalený v APK
     testImplementation("junit:junit:4.13.2")
 }

@@ -4,6 +4,8 @@ import android.Manifest
 import android.app.Activity
 import android.app.Application
 import android.content.ContentValues
+import android.content.Intent
+import android.net.Uri
 import android.content.IntentSender
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
@@ -81,6 +83,11 @@ class Vm(app: Application) : AndroidViewModel(app) {
     var message by mutableStateOf<String?>(null)
     var threshold by mutableFloatStateOf(80f)
     var pending: List<Scored> = emptyList()
+    var update by mutableStateOf<Update?>(null)
+
+    init {
+        viewModelScope.launch(Dispatchers.IO) { update = findUpdate() }
+    }
 
     fun loadAlbums() {
         viewModelScope.launch(Dispatchers.IO) { albums = cr.albums() }
@@ -147,6 +154,12 @@ fun App(vm: Vm = viewModel()) {
     MaterialTheme(colorScheme = if (dark) dynamicDarkColorScheme(ctx) else dynamicLightColorScheme(ctx)) {
         Surface(Modifier.fillMaxSize()) {
             Column(Modifier.safeDrawingPadding().padding(16.dp)) {
+                vm.update?.let { u ->
+                    Row(Modifier.fillMaxWidth().padding(bottom = 8.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
+                        Text("Nová verze v${u.version}")
+                        Button(onClick = { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(u.apkUrl))) }) { Text("Stáhnout") }
+                    }
+                }
                 val scored = vm.scored
                 val progress = vm.progress
                 val message = vm.message
@@ -207,7 +220,7 @@ private fun Review(vm: Vm, scored: List<Scored>, onMove: (IntentSender) -> Unit)
     Column(Modifier.fillMaxSize()) {
         Text("${picked.size} z ${scored.size} fotek půjde do alba $TARGET_ALBUM", style = MaterialTheme.typography.titleMedium)
         val blurry = picked.count { it.sharp < vm.threshold }
-        Text("Rozmazané: $blurry · navíc ze sérií: ${picked.size - blurry}")
+        Text("Rozmazané: $blurry · navíc podobné (série, stejný záběr nebo sponzor): ${picked.size - blurry}")
         Text("Rozmazané: ostrost pod ${vm.threshold.toInt()} (číslo na náhledu je ostrost fotky)")
         Slider(value = vm.threshold, onValueChange = { vm.threshold = it }, valueRange = 0f..400f)
         LazyVerticalGrid(GridCells.Adaptive(96.dp), Modifier.weight(1f)) {
