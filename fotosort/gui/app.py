@@ -18,7 +18,7 @@ from pathlib import Path
 
 import webview
 
-from .. import cards, cull, models, pipeline, prefs, review, similar, train, updater
+from .. import __version__, cards, cull, models, pipeline, prefs, review, similar, train, updater
 from .. import config as C
 from ..grouping import shooting_days, split_by_cuts, suggest_cuts
 from ..importer import Event, ImportAborted, check_free_space, library_index, run_import, split_new, total_bytes
@@ -62,6 +62,7 @@ class Api:
             "criteria": train.DEFAULT_CRITERIA,
             "settings": {**prefs.load(), "root": str(self._root), "by_year": self._by_year},
             "components": models.components(),
+            "version": __version__,
         }
 
     def cards(self) -> list[dict]:
@@ -119,6 +120,8 @@ class Api:
             if torch.cuda.is_available():
                 return {"device": "gpu", "name": torch.cuda.get_device_name(0)}
             return {"device": "cpu", "name": ""}
+        except ImportError:  # knihovny ještě nejsou: aspoň podle ovladače, ať průvodce řekne GPU/CPU
+            return {"device": "gpu" if models.nvidia_cuda() else "cpu", "name": "Karta NVIDIA"}
         except Exception:
             return {"device": "", "name": ""}
 
@@ -400,7 +403,8 @@ class Api:
             return {"error": "Počkej, až doběhne import nebo třídění."}
         result = updater.apply()
         if result.get("ok"):
-            updater.restart()
+            if not result.get("installer"):  # instalačka appku znovu otevře sama
+                updater.restart()
             threading.Timer(0.5, self._window.destroy).start()
         return result
 

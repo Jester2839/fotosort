@@ -8,7 +8,7 @@ from pathlib import Path
 
 from . import cards, cull, pipeline
 from . import config as C
-from .config import DEFAULT_GAP_DAYS, LIBRARY_ROOT
+from .config import DEFAULT_GAP_DAYS
 from .grouping import Day, shooting_days, split_by_cuts, suggest_cuts
 from .importer import Event, ImportAborted, check_free_space, library_index, run_import, split_new, total_bytes
 from .media import scan_card
@@ -242,18 +242,43 @@ def cmd_shortcut(args: argparse.Namespace) -> int:
     return 0
 
 
+def library_root() -> Path:
+    """Knihovna z Nastavení (průvodce prvním spuštěním), jinak výchozí návrh z config.py."""
+    from . import prefs
+    return Path(prefs.load()["root"] or C.LIBRARY_ROOT)
+
+
+def cmd_ai(args: argparse.Namespace) -> int:
+    """Instalátor: doinstaluje AI knihovny (torch podle karty) a stáhne modely. Jde pustit i znovu."""
+    from . import models
+    ids = args.components or list(models.COMPONENTS)
+    if unknown := set(ids) - set(models.COMPONENTS):
+        print(f"Neznámá komponenta: {', '.join(unknown)} (jde aesthetic, eyes)")
+        return 2
+    if args.cpu:
+        models.install_libs(ids, quiet=False, cpu=True)
+    models._download(ids, quiet=False)
+    if models.DOWNLOAD["error"]:
+        print(f"\nNepovedlo se: {models.DOWNLOAD['error']}\nFotosort to zkusí znovu v Nastavení → AI modely.")
+        return 1
+    print("\nAI je připravená.")
+    return 0
+
+
 def cmd_gui(args: argparse.Namespace) -> int:
     from .gui.app import run
     return run(args.root)
 
 
 def main(argv: list[str] | None = None) -> int:
+    from . import __version__
     parser = argparse.ArgumentParser(prog="fotosort")
+    parser.add_argument("--version", action="version", version=f"Fotosort {__version__}")
     sub = parser.add_subparsers(dest="cmd")
 
     p = sub.add_parser("import", help="zkopírovat nové fotky z karty do knihovny")
     p.add_argument("--card", help="cesta ke kartě (jinak se hledá disk se složkou DCIM)")
-    p.add_argument("--root", type=Path, default=LIBRARY_ROOT, help="kořen knihovny fotek")
+    p.add_argument("--root", type=Path, default=None, help="kořen knihovny fotek (jinak z Nastavení)")
     p.add_argument("--gap", type=int, default=DEFAULT_GAP_DAYS, help="kolik dní bez focení dělí akce")
     p.add_argument("--name", action="append", help="název akce (lze opakovat, v pořadí akcí)")
     p.add_argument("--dry-run", action="store_true", help="jen ukázat plán, nic nekopírovat")
@@ -272,11 +297,16 @@ def main(argv: list[str] | None = None) -> int:
     c.set_defaults(func=cmd_cull)
 
     t = sub.add_parser("train", help="naučit AI tvůj vkus podle exportů v _upraveno starých akcí")
-    t.add_argument("--root", type=Path, default=LIBRARY_ROOT, help="kořen knihovny fotek")
+    t.add_argument("--root", type=Path, default=None, help="kořen knihovny fotek (jinak z Nastavení)")
     t.set_defaults(func=cmd_train)
 
     z = sub.add_parser("zastupce", help="vytvořit zástupce Fotosortu na ploše a ve Startu")
     z.set_defaults(func=cmd_shortcut)
+
+    a = sub.add_parser("ai", help="nainstalovat AI knihovny (torch: NVIDIA/CPU) a stáhnout modely")
+    a.add_argument("components", nargs="*", help="aesthetic, eyes (výchozí obě)")
+    a.add_argument("--cpu", action="store_true", help="torch jen pro procesor i s kartou NVIDIA")
+    a.set_defaults(func=cmd_ai)
 
     g = sub.add_parser("gui", help="spustit okno aplikace (výchozí bez příkazu)")
     g.add_argument("--root", type=Path, help="kořen knihovny fotek (jinak z Nastavení)")
@@ -285,4 +315,6 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     if args.cmd is None:
         args = parser.parse_args(["gui", *(argv or [])])
+    if args.cmd in ("import", "train") and args.root is None:
+        args.root = library_root()
     return args.func(args)

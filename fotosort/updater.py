@@ -1,15 +1,67 @@
-"""Aktualizace z GitHubu: appka běží přímo ze zdrojáků, takže stačí `git pull` a restart, nic se nebuilduje."""
+"""Aktualizace z GitHubu.
+
+Z git repozitáře (vývoj): `git pull` a restart. Z instalátoru (bez .git): nejnovější instalačka
+z GitHub Releases, spustí se potichu a appku po sobě znovu otevře.
+"""
 
 from __future__ import annotations
 
+import json
 import os
+import re
 import subprocess
 import sys
+import tempfile
+import urllib.request
 from pathlib import Path
+
+from . import __version__
 
 REPO = Path(__file__).resolve().parents[1]
 REQUIREMENTS = ("requirements.txt", "requirements-ai.txt")
 _NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)  # pod pythonw nevyskakuje okno konzole
+RELEASES = "https://api.github.com/repos/Jester2839/fotosort/releases?per_page=20"
+
+
+def _ver(tag: str) -> tuple[int, ...] | None:
+    """"v1.2.0" → (1, 2, 0); jiné tagy (android-v1.0.0, sponzori-…) → None."""
+    m = re.fullmatch(r"v(\d+(?:\.\d+)*)", tag)
+    return tuple(map(int, m[1].split("."))) if m else None
+
+
+def _latest_release() -> dict | None:
+    req = urllib.request.Request(RELEASES, headers={"Accept": "application/vnd.github+json",
+                                                    "User-Agent": "fotosort-updater"})
+    with urllib.request.urlopen(req, timeout=15) as resp:
+        releases = json.load(resp)
+    ok = [r for r in releases if not r["draft"] and not r["prerelease"] and _ver(r["tag_name"])]
+    return max(ok, key=lambda r: _ver(r["tag_name"]), default=None)
+
+
+def _check_release() -> dict:
+    try:
+        rel = _latest_release()
+    except (OSError, ValueError) as exc:
+        return {"available": 0, "reason": f"Aktualizace nejde zkontrolovat: {exc}"}
+    if not rel or _ver(rel["tag_name"]) <= _ver("v" + __version__):
+        return {"available": 0}
+    notes = [line.strip("-* ").strip() for line in (rel.get("body") or "").splitlines()]
+    return {"available": 1, "version": rel["tag_name"].lstrip("v"), "changes": [n for n in notes if n][:8]}
+
+
+def _apply_release() -> dict:
+    """Stáhne instalačku a spustí ji potichu. Ta appku zavře, přepíše a znovu otevře."""
+    try:
+        rel = _latest_release()
+        asset = next(a for a in rel["assets"] if a["name"].lower().endswith(".exe"))
+        path = Path(tempfile.gettempdir()) / asset["name"]
+        urllib.request.urlretrieve(asset["browser_download_url"], path.with_suffix(".part"))
+        os.replace(path.with_suffix(".part"), path)
+        subprocess.Popen([str(path), "/SILENT", "/SUPPRESSMSGBOXES", "/NORESTART"], close_fds=True,
+                         creationflags=getattr(subprocess, "DETACHED_PROCESS", 0))
+    except (OSError, ValueError, TypeError, StopIteration) as exc:
+        return {"error": f"Aktualizace selhala: {exc}"}
+    return {"ok": True, "installer": True}
 
 
 def _git(*args: str, timeout: int = 30) -> str:
@@ -23,7 +75,7 @@ def _git(*args: str, timeout: int = 30) -> str:
 def check() -> dict:
     """{"available": počet nových commitů, "changes": [popisy]} nebo {"available": 0, "reason": "…"}."""
     if not (REPO / ".git").exists():
-        return {"available": 0, "reason": "Appka neběží z git repozitáře."}
+        return _check_release()
     try:
         _git("fetch", "--quiet")
         changes = _git("log", "--format=%s", "HEAD..@{u}").splitlines()
@@ -37,7 +89,9 @@ def check() -> dict:
 
 
 def apply() -> dict:
-    """git pull + doinstalování závislostí, když se změnily. Restart dělá GUI."""
+    """git pull + doinstalování závislostí, když se změnily. Restart dělá GUI (u instalačky ona sama)."""
+    if not (REPO / ".git").exists():
+        return _apply_release()
     before = {r: (REPO / r).read_bytes() if (REPO / r).exists() else b"" for r in REQUIREMENTS}
     try:
         _git("pull", "--ff-only", "--quiet", timeout=120)
