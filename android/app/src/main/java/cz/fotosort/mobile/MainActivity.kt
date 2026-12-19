@@ -111,10 +111,11 @@ class Vm(app: Application) : AndroidViewModel(app) {
 
     fun move() {
         viewModelScope.launch(Dispatchers.IO) {
-            val v = ContentValues().apply { put(MediaStore.Images.Media.RELATIVE_PATH, "Pictures/$TARGET_ALBUM/") }
+            val path = cr.targetPath()
+            val v = ContentValues().apply { put(MediaStore.Images.Media.RELATIVE_PATH, path) }
             val n = pending.count { cr.update(uriOf(it.id), v, null, null) > 0 }
             scored = null
-            message = "Přesunuto $n z ${pending.size} fotek do alba $TARGET_ALBUM. Zkontroluj ho v Galerii."
+            message = "Přesunuto $n z ${pending.size} fotek do alba $TARGET_ALBUM ($path). Zkontroluj ho v Galerii."
         }
     }
 }
@@ -187,7 +188,8 @@ private fun Centered(content: @Composable () -> Unit) {
 
 @Composable
 private fun AlbumList(albums: List<Album>, onPick: (String) -> Unit) {
-    Text("Které album roztřídit?", style = MaterialTheme.typography.headlineSmall, modifier = Modifier.padding(bottom = 8.dp))
+    Text("Které album roztřídit?", style = MaterialTheme.typography.headlineSmall)
+    Text("Fotosort v${BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(bottom = 8.dp))
     LazyColumn {
         items(albums, key = { it.name }) { a ->
             ListItem(
@@ -204,6 +206,8 @@ private fun Review(vm: Vm, scored: List<Scored>, onMove: (IntentSender) -> Unit)
     val picked = remember(scored, vm.threshold) { pick(scored, vm.threshold.toDouble()) }
     Column(Modifier.fillMaxSize()) {
         Text("${picked.size} z ${scored.size} fotek půjde do alba $TARGET_ALBUM", style = MaterialTheme.typography.titleMedium)
+        val blurry = picked.count { it.sharp < vm.threshold }
+        Text("Rozmazané: $blurry · navíc ze sérií: ${picked.size - blurry}")
         Text("Rozmazané: ostrost pod ${vm.threshold.toInt()} (číslo na náhledu je ostrost fotky)")
         Slider(value = vm.threshold, onValueChange = { vm.threshold = it }, valueRange = 0f..400f)
         LazyVerticalGrid(GridCells.Adaptive(96.dp), Modifier.weight(1f)) {

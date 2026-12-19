@@ -12,8 +12,9 @@ android {
         applicationId = "cz.fotosort.mobile"
         minSdk = 33 // READ_MEDIA_IMAGES; cílem je Galaxy S25 (Android 15)
         targetSdk = 35
-        versionCode = 1
-        versionName = "0.1"
+        // Verzi měníš jen tady; versionCode se z ní dopočítá (1.2.3 → 10203), workflow z ní udělá release.
+        versionName = "1.0.0"
+        versionCode = versionName!!.split(".").fold(0) { acc, p -> acc * 100 + p.toInt() }
     }
 
     // Pevný debug klíč v repu: každý build je podepsaný stejně, takže APK jde instalovat přes starší verzi.
@@ -26,7 +27,10 @@ android {
         }
     }
 
-    buildFeatures { compose = true }
+    buildFeatures {
+        compose = true
+        buildConfig = true
+    }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17

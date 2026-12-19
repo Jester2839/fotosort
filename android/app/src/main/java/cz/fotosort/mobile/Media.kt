@@ -7,7 +7,7 @@ import android.net.Uri
 import android.provider.MediaStore.Images.Media
 import kotlin.math.max
 
-const val TARGET_ALBUM = "KeSmazani"
+const val TARGET_ALBUM = "Smazat"
 
 class Album(val name: String, val count: Int)
 
@@ -23,6 +23,13 @@ fun ContentResolver.albums(): List<Album> {
     }
     counts.remove(TARGET_ALBUM)
     return counts.map { Album(it.key, it.value) }.sortedByDescending { it.count }
+}
+
+/** Složka alba „Smazat“: ta, kterou už má v galerii, jinak Pictures/Smazat/. */
+fun ContentResolver.targetPath(): String {
+    query(Media.EXTERNAL_CONTENT_URI, arrayOf(Media.RELATIVE_PATH), "${Media.BUCKET_DISPLAY_NAME}=?", arrayOf(TARGET_ALBUM), null)
+        ?.use { c -> if (c.moveToFirst()) c.getString(0)?.let { return it } }
+    return "Pictures/$TARGET_ALBUM/"
 }
 
 /** (id, čas pořízení v ms) všech fotek v albu, od nejstarší. */

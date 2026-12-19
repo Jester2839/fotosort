@@ -24,13 +24,15 @@ jobs:
           gradle-version: "8.9"
       - name: Test and build
         run: gradle -p android test assembleDebug --no-daemon
-      - name: Publish APK to release android-latest
+      - name: Publish APK to release android-vX.Y.Z
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release view android-latest >/dev/null 2>&1 || gh release create android-latest \
-            --prerelease --target "$GITHUB_SHA" \
-            --title "Fotosort Android (poslední build)" \
-            --notes "Debug APK z poslední změny v android/. Stáhni fotosort-android.apk a nainstaluj."
-          cp android/app/build/outputs/apk/debug/app-debug.apk fotosort-android.apk
-          gh release upload android-latest fotosort-android.apk --clobber
+          VER=$(sed -n 's/.*versionName = "\(.*\)".*/\1/p' android/app/build.gradle.kts)
+          TAG="android-v$VER"
+          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" \
+            --target "$GITHUB_SHA" \
+            --title "Fotosort Android v$VER" \
+            --notes "Stáhni fotosort-android-v$VER.apk a nainstaluj přes starou verzi."
+          cp android/app/build/outputs/apk/debug/app-debug.apk "fotosort-android-v$VER.apk"
+          gh release upload "$TAG" "fotosort-android-v$VER.apk" --clobber

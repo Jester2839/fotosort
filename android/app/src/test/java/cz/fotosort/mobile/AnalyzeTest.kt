@@ -23,4 +23,10 @@ class AnalyzeTest {
         val picked = pick(series + far + blurry, blurBelow = 60.0).map { it.id }
         assertEquals(listOf(1L, 3L, 5L), picked)
     }
+
+    @Test
+    fun burstWithinTwoSecondsIsSeriesEvenWhenContentDiffers() {
+        val burst = listOf(Scored(1, 0, 100.0, 0L), Scored(2, 1_500, 200.0, -1L))
+        assertEquals(listOf(1L), pick(burst, blurBelow = 0.0).map { it.id })
+    }
 }

@@ -4,8 +4,9 @@ import kotlin.math.max
 
 class Scored(val id: Long, val taken: Long, val sharp: Double, val hash: Long)
 
-private const val SERIES_GAP_MS = 5_000L
-private const val SERIES_MAX_DIST = 12 // z 64 bitů dHash
+private const val BURST_MS = 2_000L // takhle rychle po sobě je to série vždy, i když se hýbe objekt
+private const val SERIES_GAP_MS = 10_000L
+private const val SERIES_MAX_DIST = 20 // z 64 bitů dHash; 12 bylo moc přísné na pohyb ruky a lidí
 
 /** Rozptyl Laplaciánu šedotónového obrazu: čím nižší, tím víc rozmazané. */
 fun lapVar(g: IntArray, w: Int, h: Int): Double {
@@ -49,7 +50,7 @@ fun dhash(g: IntArray, w: Int, h: Int): Long {
 
 /**
  * Co jde do „Ke smazání“: všechny rozmazané + z každé série (po sobě jdoucí podobné snímky
- * do 5 s od sebe) vše kromě nejostřejšího. `all` musí být seřazené podle času.
+ * do 2 s, nebo do 10 s a podobné) vše kromě nejostřejšího. `all` musí být seřazené podle času.
  */
 fun pick(all: List<Scored>, blurBelow: Double): List<Scored> {
     val out = HashSet<Scored>()
@@ -63,9 +64,9 @@ fun pick(all: List<Scored>, blurBelow: Double): List<Scored> {
     }
     for (s in all) {
         val prev = group.lastOrNull()
-        val sameSeries = prev != null &&
-            s.taken - prev.taken <= SERIES_GAP_MS &&
-            java.lang.Long.bitCount(s.hash xor prev.hash) <= SERIES_MAX_DIST
+        val gap = if (prev == null) Long.MAX_VALUE else s.taken - prev.taken
+        val sameSeries = prev != null && (gap <= BURST_MS ||
+            gap <= SERIES_GAP_MS && java.lang.Long.bitCount(s.hash xor prev.hash) <= SERIES_MAX_DIST)
         if (prev != null && !sameSeries) flush()
         group.add(s)
     }
