@@ -55,6 +55,7 @@ class Api:
             "ai": importlib.util.find_spec("torch") is not None
                   and importlib.util.find_spec("open_clip") is not None,
             "lightroom": C.LIGHTROOM_EXE.exists(),
+            "catalog": self._catalog(),
             "strictness": C.DEFAULT_STRICTNESS,
             "model": train.model_info(),
             "models": train.list_models(),
@@ -105,6 +106,20 @@ class Api:
         nested = sum(d.parent != self._root for d in dirs)
         return {"exists": True, "events": len(dirs), "years": years[:1] + years[-1:],
                 "by_year": None if not dirs else nested * 2 >= len(dirs)}
+
+    def _catalog(self) -> dict:
+        path = prefs.lr_catalog()
+        return {"path": str(path or ""), "exists": bool(path and path.is_file()), "custom": bool(prefs.load()["lr_catalog"])}
+
+    def choose_catalog(self) -> dict:
+        """Katalog Lightroomu pro trénink (5 ★ a vlajky). Zrušení dialogu nic nemění."""
+        start = prefs.lr_catalog()
+        result = self._window.create_file_dialog(
+            webview.FileDialog.OPEN, directory=str(start.parent if start and start.parent.is_dir() else Path.home()),
+            file_types=("Katalog Lightroomu (*.lrcat)",))
+        if result:
+            prefs.save(lr_catalog=result[0])
+        return self._catalog()
 
     def save_settings(self, changes: dict) -> dict:
         data = prefs.save(**changes)

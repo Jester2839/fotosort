@@ -87,3 +87,49 @@ begin
   // Při tiché aktualizaci se nestahuje: knihovny už jsou, chybějící nabídne appka.
   Result := (not WizardSilent) and (WizardIsComponentSelected('ai') or WizardIsComponentSelected('eyes'));
 end;
+
+// Starší Fotosort spouštěný z jiné složky (git klon + "python -m fotosort zastupce"): zástupce má stejné
+// jméno, instalačka ho přepíše na sebe. Na stránce před instalací to řekne, ať není dojem dvou instalací.
+var
+  OldDir: String;
+
+function ShortcutDir(Path: String): String;
+var
+  Shell, Lnk: Variant;
+begin
+  Result := '';
+  if not FileExists(Path) then Exit;
+  try
+    Shell := CreateOleObject('WScript.Shell');
+    Lnk := Shell.CreateShortcut(Path);
+    Result := RemoveBackslashUnlessRoot(Lnk.WorkingDirectory);
+  except
+    Result := '';
+  end;
+end;
+
+function InitializeSetup: Boolean;
+begin
+  OldDir := ShortcutDir(ExpandConstant('{userdesktop}\Fotosort.lnk'));
+  if OldDir = '' then OldDir := ShortcutDir(ExpandConstant('{userprograms}\Fotosort.lnk'));
+  Result := True;
+end;
+
+function UpdateReadyMemo(Space, NewLine, MemoUserInfoInfo, MemoDirInfo, MemoTypeInfo,
+  MemoComponentsInfo, MemoGroupInfo, MemoTasksInfo: String): String;
+var
+  S: String;
+begin
+  S := '';
+  if (OldDir <> '') and (CompareText(OldDir, ExpandConstant('{app}\app')) <> 0) then
+    S := 'Starší Fotosort:' + NewLine
+      + Space + 'Zástupce teď spouští Fotosort ze složky ' + OldDir + '.' + NewLine
+      + Space + 'Nahradím ho touto instalací. Nastavení, knihovna a stažené AI modely zůstanou,' + NewLine
+      + Space + 'průvodce prvním spuštěním se proto znovu neukáže (pustíš ho v Nastavení).' + NewLine
+      + Space + 'Starou složku pak můžeš smazat.' + NewLine + NewLine;
+  if MemoDirInfo <> '' then S := S + MemoDirInfo + NewLine + NewLine;
+  if MemoTypeInfo <> '' then S := S + MemoTypeInfo + NewLine + NewLine;
+  if MemoComponentsInfo <> '' then S := S + MemoComponentsInfo + NewLine + NewLine;
+  if MemoTasksInfo <> '' then S := S + MemoTasksInfo + NewLine + NewLine;
+  Result := S;
+end;

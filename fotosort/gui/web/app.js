@@ -721,7 +721,7 @@ function renderDone() {
           <li>Filtr podle hvězdiček: ★★★ = výběr, ★ = nejisté</li>
           <li>Klíčová slova Fotosort › … se hodí do chytrých kolekcí</li>
         </ol>
-        ${S.init.lightroom ? "" : '<span class="hint">Lightroom jsem nenašel (cesta je v config.py).</span>'}
+        ${S.init.lightroom ? "" : '<span class="hint">Lightroom Classic jsem nenašel ve výchozí složce instalace.</span>'}
       </aside></div>`;
 }
 
@@ -1423,6 +1423,7 @@ async function act(name, el, e = {}) {
     case "download": await download(S.init.components.filter((c) => !c.ready).map((c) => c.id)); break;
     case "open": call("open_path", el.dataset.path); break;
     case "lightroom": call("open_lightroom"); break;
+    case "catalog": { const c = await call("choose_catalog"); if (c) { S.init.catalog = c; render(); } break; }
     case "pick-cull": {
       const f = await call("choose_folder"); if (!f) break;
       const st = await call("folder_state", f);
@@ -1639,6 +1640,16 @@ function namingHtml(byYear) {
       _vyber jde do Lightroomu, _upraveno jsou tvoje exporty, _ke_smazani je, co třídění vyřadilo. Nic se nesmaže, dokud to nepotvrdíš.</span>`;
 }
 
+function catalogHtml() {
+  const c = S.init.catalog;
+  const status = c.exists ? "Odtud beru 5 ★ a vlajky pro trénink osobního modelu. Katalog jen čtu, nic v něm neměním."
+    : c.custom ? "Vybraný katalog teď nevidím (odpojený disk?). Trénink pak bere hvězdičky jen z XMP."
+    : "Ve výchozím umístění katalog není. Když Lightroom používáš, vyber jeho .lrcat, jinak to nech být.";
+  return `<div class="field"><span>Katalog Lightroomu <span class="hint">(nepovinné)</span></span><span class="row" style="gap:8px">
+      <span class="input mono" style="flex:1">${esc(c.path)}</span><button class="btn" data-act="catalog">Vybrat…</button></span></div>
+    <span class="hint" style="font-size:12px;line-height:1.5">${status}</span>`;
+}
+
 function compsHtml() {
   const st = S.screen === "setup" ? S.setup : null, dl = S.dl || {};
   const rows = S.init.components.map((c) => {
@@ -1682,7 +1693,8 @@ function renderSetup() {
       <div class="field">Složka knihovny<span class="row" style="gap:8px"><span class="input mono" style="flex:1">${esc(S.init.root)}</span>
         <button class="btn" data-act="root">Vybrat…</button></span></div>
       ${libStatus(S.lib)}
-      <span class="hint" style="font-size:12px">Ještě nemáš knihovnu? Vyber prázdnou složku, vytvořím ji při prvním importu.</span>`,
+      <span class="hint" style="font-size:12px">Ještě nemáš knihovnu? Vyber prázdnou složku, vytvořím ji při prvním importu.</span>
+      ${catalogHtml()}`,
     () => `${head("Jak pojmenovávat akce", "Každé focení je jedna akce = jedna složka. Import ji pojmenuje sám, ty doplníš jen název.")}${namingHtml(st.byYear)}`,
     () => `${head("Lokální AI", "AI hodnotí fotky přímo v počítači, nic se neposílá na internet. Modely se stáhnou jednou.")}${aiDevice()}${compsHtml()}`,
     () => `${head("Hotovo", "Vlož SD kartu a import se nabídne sám. Nebo otevři akci, kterou už máš v knihovně, a nech ji roztřídit.")}
@@ -1708,6 +1720,7 @@ function renderSettings() {
     <section class="stack" style="gap:12px"><h2 class="sh">Knihovna</h2>
       <div class="row" style="gap:8px"><span class="input mono" style="flex:1">${esc(S.init.root)}</span><button class="btn" data-act="root">Vybrat…</button></div>
       ${libStatus(S.lib)}</section>
+    <section class="stack" style="gap:12px"><h2 class="sh">Lightroom</h2>${catalogHtml()}</section>
     <section class="stack" style="gap:12px"><h2 class="sh">Pojmenování akcí</h2>${namingHtml(S.init.settings.by_year)}</section>
     <section class="stack" style="gap:12px"><h2 class="sh">AI modely</h2>${aiDevice()}${compsHtml()}</section>
     <div class="row setup-foot"><button class="btn" data-act="setup-again">Spustit průvodce znovu</button><span class="grow"></span>
