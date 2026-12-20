@@ -44,3 +44,20 @@ def test_check_installed_uses_releases(tmp_path, monkeypatch):
     assert updater.check() == {"available": 0}
     releases += [rel("v2.0.0", draft=True), rel("v1.10.0", body="## Co je nového\n- Rychlejší import\n\n* Oprava náhledů by @Jester2839 in https://github.com/x/pull/1\n**Full Changelog**: x")]
     assert updater.check() == {"available": 1, "version": "1.10.0", "changes": ["Rychlejší import", "Oprava náhledů"]}
+
+
+def test_uninstall(tmp_path, monkeypatch):
+    app = tmp_path / "Fotosort"
+    (app / "app").mkdir(parents=True)
+    monkeypatch.setattr(updater, "REPO", app / "app")
+    monkeypatch.setattr(updater, "DATA_DIR", tmp_path / "data")
+    assert updater.uninstaller() is None and "error" in updater.uninstall(True, tmp_path / "fotky")
+    (app / "unins000.exe").touch()
+    assert updater.uninstaller() == app / "unins000.exe"
+    # knihovna uvnitř dat → data nemazat
+    assert "error" in updater.uninstall(False, tmp_path / "data" / "fotky")
+    cmd = updater._uninstall_cmd(app / "unins000.exe", tmp_path / "data")
+    assert f'rmdir /s /q "{tmp_path / "data"}"' in cmd and cmd.endswith('/SILENT"')
+    assert "rmdir" not in updater._uninstall_cmd(app / "unins000.exe", None)
+    (app / "app" / ".git").mkdir()
+    assert updater.uninstaller() is None

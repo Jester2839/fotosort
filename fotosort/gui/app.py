@@ -64,6 +64,9 @@ class Api:
             "settings": {**prefs.load(), "root": str(self._root), "by_year": self._by_year},
             "components": models.components(),
             "version": __version__,
+            "uninstall": updater.uninstaller() is not None,
+            "appDir": str(updater.REPO),
+            "dataDir": str(updater.DATA_DIR),
         }
 
     def cards(self) -> list[dict]:
@@ -420,6 +423,14 @@ class Api:
         if result.get("ok"):
             if not result.get("installer"):  # instalačka appku znovu otevře sama
                 updater.restart()
+            threading.Timer(0.5, self._window.destroy).start()
+        return result
+
+    def uninstall(self, keep_data: bool) -> dict:
+        if self._job and self._job.is_alive():
+            return {"error": "Počkej, až doběhne úloha."}
+        result = updater.uninstall(keep_data, self._root)
+        if result.get("ok"):
             threading.Timer(0.5, self._window.destroy).start()
         return result
 

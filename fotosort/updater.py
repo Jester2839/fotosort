@@ -16,10 +16,12 @@ import urllib.request
 from pathlib import Path
 
 from . import __version__
+from .models import MODEL_DIR
 
 REPO = Path(__file__).resolve().parents[1]
 REQUIREMENTS = ("requirements.txt", "requirements-ai.txt")
 _NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)  # pod pythonw nevyskakuje okno konzole
+DATA_DIR = MODEL_DIR.parent  # nastavení, AI modely, natrénované modely, náhledy, log
 RELEASES = "https://api.github.com/repos/Jester2839/fotosort/releases?per_page=20"
 
 
@@ -122,3 +124,36 @@ def restart() -> None:
     flags = getattr(subprocess, "DETACHED_PROCESS", 0) | _NO_WINDOW
     subprocess.Popen([sys.executable, "-m", "fotosort"], cwd=REPO, creationflags=flags,
                      close_fds=True, env=os.environ.copy())
+
+
+# --- odinstalace -------------------------------------------------------------------------------
+
+def uninstaller() -> Path | None:
+    """Odinstalátor Inno Setupu ({app}\\unins000.exe, kód je v {app}\\app). Git klon ho nemá."""
+    if (REPO / ".git").exists():
+        return None
+    return next(iter(sorted(REPO.parent.glob("unins*.exe"))), None)
+
+
+def _uninstall_cmd(exe: Path, data: Path | None) -> str:
+    # ping = pauza, než se appka zavře (pythonw drží soubory v {app}\python i log v datech)
+    steps = ["ping -n 4 127.0.0.1 >nul"]
+    if data:
+        steps.append(f'rmdir /s /q "{data}"')
+    steps.append(f'start "" "{exe}" /SILENT')
+    return f'cmd /c "{" & ".join(steps)}"'  # cmd /c "…" sundá jen krajní uvozovky, vnitřní zůstanou
+
+
+def uninstall(keep_data: bool, library: Path) -> dict:
+    """Po zavření appky smaže data (když keep_data=False) a spustí odinstalátor. Knihovnu fotek nikdy."""
+    exe = uninstaller()
+    if not exe:
+        return {"error": "Tahle kopie Fotosortu není nainstalovaná instalačkou, odinstalace tu nejde."}
+    if not keep_data and library.resolve().is_relative_to(DATA_DIR.resolve()):
+        return {"error": f"Knihovna fotek je uvnitř {DATA_DIR}, data proto nesmažu. Nech je, nebo knihovnu přesuň."}
+    try:
+        subprocess.Popen(_uninstall_cmd(exe, None if keep_data else DATA_DIR), close_fds=True,
+                         creationflags=_NO_WINDOW | getattr(subprocess, "DETACHED_PROCESS", 0))
+    except OSError as exc:
+        return {"error": f"Odinstalaci nejde spustit: {exc}"}
+    return {"ok": True}
