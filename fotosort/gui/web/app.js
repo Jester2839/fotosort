@@ -367,6 +367,42 @@ function updateHtml() {
     <button class="btn primary" data-act="update" ${u.blocked || S.updating ? "disabled" : ""}>${S.updating ? "Aktualizuji…" : "Aktualizovat a restartovat"}</button></div>`;
 }
 
+// Kontrola na pozadí: start nečeká (git fetch / GitHub API trvá), chyba sítě se ukáže jen v Nastavení.
+async function checkUpdate() {
+  S.update = { checking: true }; refreshUpdate();
+  S.update = await window.pywebview.api.check_update()
+    .catch((e) => ({ available: 0, reason: `Aktualizace nejde zkontrolovat: ${e.message || e}` }));
+  refreshUpdate();
+}
+
+function refreshUpdate() { if (S.screen === "library" || S.screen === "settings") render(); else topbar(); }
+
+function updateSettingsHtml() {
+  const u = S.update || {};
+  const status = u.checking ? '<span class="hint">Hledám novou verzi…</span>'
+    : u.available ? "" : u.reason ? `<span style="color:var(--warn)">${esc(u.reason)}</span>` : '<span class="hint">Máš nejnovější verzi.</span>';
+  return `${updateHtml()}<div class="row" style="justify-content:space-between;gap:12px">
+    <span class="stack" style="gap:4px"><span class="num">Fotosort ${esc(S.init.version || "")}</span>${status}</span>
+    <button class="btn" data-act="check-update" ${u.checking || S.updating ? "disabled" : ""}>Zkontrolovat</button></div>`;
+}
+
+function uninstallHtml() {
+  if (!S.init.uninstall) return `<span class="hint" style="font-size:12px">Tahle kopie není nainstalovaná instalačkou, spouští se ze složky
+    <span class="mono">${esc(S.init.appDir)}</span>. Odinstalace není potřeba, stačí tu složku smazat.</span>`;
+  return `<div class="row" style="justify-content:space-between;gap:12px"><span class="hint" style="font-size:12px">Odebere aplikaci z počítače. Knihovna fotek zůstane.</span>
+    <button class="btn danger" data-act="uninstall">Odinstalovat…</button></div>`;
+}
+
+function uninstallDialog() {
+  modal(`<div class="dialog" role="alertdialog" aria-modal="true" aria-labelledby="dlg-t" aria-describedby="dlg-d">
+    <h2 id="dlg-t">Odinstalovat Fotosort?</h2>
+    <p id="dlg-d">Aplikace se zavře a odinstaluje. Knihovna fotek ani fotky v ní se nezmění.</p>
+    <label class="row" style="gap:10px;align-items:flex-start;justify-content:flex-start;flex-wrap:nowrap;font-size:13px"><input type="checkbox" id="un-data" style="margin-top:2px">
+      <span style="flex:1;min-width:0">Smazat i nastavení a AI modely<small class="hint" style="display:block;font-size:12px">Včetně tvých natrénovaných modelů (<span class="mono">${esc(S.init.dataDir)}</span>). Když je necháš, nová instalace je převezme.</small></span></label>
+    <div class="row"><button class="btn" data-act="close-modal">Nechat</button>
+      <button class="btn danger-solid" data-act="do-uninstall">Odinstalovat</button></div></div>`);
+}
+
 // Nabídka „⋯“ u řádku akce. Položky jsou obyčejná tlačítka s data-act, obslouží je společný handler.
 let menuFrom = null;
 function openMenu(btn) {
@@ -1509,6 +1545,14 @@ async function act(name, el, e = {}) {
       if (r) toast("Fotosort se zavře, AI pro grafiku se nainstaluje v novém okně a pak se znovu otevře.", true);
       break;
     }
+    case "check-update": checkUpdate(); break;
+    case "uninstall": uninstallDialog(); break;
+    case "do-uninstall": {
+      el.disabled = true; el.textContent = "Odinstalovávám…";
+      const r = await call("uninstall", !$("#un-data").checked);
+      if (r) toast("Fotosort se zavře a odinstaluje.", true); else { el.disabled = false; el.textContent = "Odinstalovat"; }
+      break;
+    }
     case "close-modal": closeModal(); break;
   }
 }
@@ -1739,8 +1783,9 @@ function renderSettings() {
     <section class="stack" style="gap:12px"><h2 class="sh">Lightroom</h2>${catalogHtml()}</section>
     <section class="stack" style="gap:12px"><h2 class="sh">Pojmenování akcí</h2>${namingHtml(S.init.settings.by_year)}</section>
     <section class="stack" style="gap:12px"><h2 class="sh">AI modely</h2>${aiDevice()}${compsHtml()}</section>
-    <div class="row setup-foot"><button class="btn" data-act="setup-again">Spustit průvodce znovu</button><span class="grow"></span>
-      <span class="hint num" style="font-size:12px">Fotosort ${esc(S.init.version || "")}</span></div></div></main>`;
+    <section class="stack" style="gap:12px"><h2 class="sh">Aktualizace</h2>${updateSettingsHtml()}</section>
+    <section class="stack" style="gap:12px"><h2 class="sh">Odinstalace</h2>${uninstallHtml()}</section>
+    <div class="row setup-foot"><button class="btn" data-act="setup-again">Spustit průvodce znovu</button></div></div></main>`;
 }
 
 function render() {
@@ -1812,9 +1857,6 @@ window.addEventListener("pywebviewready", async () => {
   if (!S.init) return;
   S.opts.strictness = S.init.strictness;
   S.opts.ai = S.init.ai;
-  if (!S.init.settings.setup_done) { startSetup(); return; }
-  render();
-  loadAiInfo();
-  S.update = await window.pywebview.api.check_update().catch(() => null);  // git fetch trvá, start nečeká
-  if (S.screen === "library") render(); else topbar();
+  if (!S.init.settings.setup_done) startSetup(); else { render(); loadAiInfo(); }
+  checkUpdate();
 });
