@@ -134,14 +134,18 @@ class Api:
     def ai_info(self) -> dict:
         """Grafická karta pro AI (import torche trvá, proto ne v init)."""
         try:
-            import torch
-            if torch.cuda.is_available():
-                return {"device": "gpu", "name": torch.cuda.get_device_name(0)}
-            return {"device": "cpu", "name": ""}
-        except ImportError:  # knihovny ještě nejsou: aspoň podle ovladače, ať průvodce řekne GPU/CPU
-            return {"device": "gpu" if models.nvidia_cuda() else "cpu", "name": "Karta NVIDIA"}
+            return models.gpu_status()
         except Exception:
-            return {"device": "", "name": ""}
+            return {"device": "", "name": "", "problem": ""}
+
+    def reinstall_gpu(self) -> dict:
+        """Torch pro NVIDIA místo CPU: v okně konzole (zamčené DLL torche pustí až zavřená appka), pak znovu otevře."""
+        if self._job and self._job.is_alive():
+            return {"error": "Počkej, až doběhne import nebo třídění."}
+        subprocess.Popen([updater.python_console(), "-m", "fotosort", "ai", "aesthetic", "--gpu", "--pauza"],
+                         cwd=updater.REPO, creationflags=getattr(subprocess, "CREATE_NEW_CONSOLE", 0), close_fds=True)
+        threading.Timer(0.5, self._window.destroy).start()
+        return {"ok": True}
 
     def start_download(self, ids: list[str]) -> dict:
         return models.start_download(ids)
