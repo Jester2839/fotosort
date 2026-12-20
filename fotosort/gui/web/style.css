@@ -106,9 +106,8 @@ input[type=range]:active::-webkit-slider-thumb { transform: scale(1.2); box-shad
 input[type=range]:disabled { opacity: .45; cursor: not-allowed; }
 select { appearance: none; padding-right: 30px; cursor: pointer; background: var(--field) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23a6a6a6' stroke-width='2'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E") right 10px center / 14px no-repeat; }
 select option { background: #262626; color: var(--text); }
-label.check { display: flex; gap: 10px; align-items: flex-start; cursor: pointer; }
-label.check input { margin-top: 2px; }
-label.check { font-size: 13px; } label.check:has(.switch) { gap: 12px; }
+/* řádek s přepínačem: klik reaguje jen na pilulku, text vedle je jen popisek */
+.check { display: flex; gap: 12px; align-items: flex-start; font-size: 13px; }
 .field { display: flex; flex-direction: column; gap: 6px; font-size: 12px; color: var(--muted); }
 fieldset.crit { border: 0; margin: 0; padding: 0; min-width: 0; display: flex; flex-direction: column; gap: 10px; }
 fieldset.crit legend { padding: 0; margin-bottom: 10px; font-size: 13px; color: var(--muted); }
@@ -180,13 +179,17 @@ kbd { font-family: "Cascadia Mono", Consolas, monospace; font-size: 11px; paddin
 .prefixed .ok-mark { color: var(--ok); display: flex; }
 .prefixed:has(input:placeholder-shown) .ok-mark, .evcard:has(input:not(:placeholder-shown)) .name-hint { display: none; }
 #import-side .mono { font-size: 12px; color: var(--body); }
-/* přepínač (zaškrtávátko s class switch) */
-input[type=checkbox].switch { width: 30px; height: 18px; border: 0; border-radius: 9px; background: #3a3a3a; position: relative; display: block; }
-input[type=checkbox].switch::after { content: ""; position: absolute; left: 2px; top: 2px; width: 14px; height: 14px; border-radius: 50%;
-  background: #bdbdbd; transition: transform 150ms var(--ease-out); }
-input[type=checkbox].switch:checked { background: var(--acc); }
-input[type=checkbox].switch:checked::after { transform: translateX(12px); background: #161616; }
-@media (prefers-reduced-motion: reduce) { input[type=checkbox].switch::after { transition: none; } }
+/* přepínač (zaškrtávátko s class switch a role="switch"); zapnuto = světlá, ne akcent, ať nebarví okolí fotek */
+input[type=checkbox].switch { width: 34px; height: 20px; border: 0; border-radius: 10px; background: #3a3a3a; position: relative; display: block;
+  transition: background-color 150ms var(--ease-out); }
+input[type=checkbox].switch::after { content: ""; position: absolute; left: 2px; top: 2px; width: 16px; height: 16px; border-radius: 50%;
+  background: #bdbdbd; transition: transform 150ms var(--ease-out), background-color 150ms var(--ease-out); }
+input[type=checkbox].switch:hover:not(:disabled) { background: #474747; }
+input[type=checkbox].switch:checked, input[type=checkbox].switch:checked:hover:not(:disabled) { background: var(--text); }
+input[type=checkbox].switch:checked::after { transform: translateX(14px); background: #161616; }
+input[type=checkbox].switch:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
+.check .switch { margin-top: 0; }
+@media (prefers-reduced-motion: reduce) { input[type=checkbox].switch, input[type=checkbox].switch::after { transition: none; } }
 .tree { margin: 0; font-family: "Cascadia Mono", Consolas, monospace; font-size: 12px; line-height: 1.8; color: var(--body);
   white-space: pre; overflow-x: auto; }
 
@@ -423,14 +426,13 @@ main.setup { flex-direction: row; justify-content: center; padding: 40px 24px; }
   background: var(--panel); color: inherit; text-align: left; font: inherit; }
 .choice:hover { border-color: var(--control); }
 .choice[aria-checked="true"] { border-color: #5c5c5c; background: #1f1f1f; }
-.choice input, .comp input { pointer-events: none; margin-top: 2px; }
+.choice input { pointer-events: none; margin-top: 2px; }
 .choice small, .comp small { display: block; color: var(--hint); font-size: 12px; margin-top: 2px; line-height: 1.45; }
 .tree { margin: 0; padding: 14px 16px; border-radius: 8px; background: #111; border: 1px solid var(--line);
   font: 12px/1.85 "Cascadia Mono", Consolas, monospace; color: #c8c8c8; white-space: pre; overflow-x: auto; }
-.comp { display: grid; grid-template-columns: 16px minmax(0, 1fr) auto; gap: 12px; align-items: start; width: 100%; padding: 12px 0;
+.comp { display: grid; grid-template-columns: 34px minmax(0, 1fr) auto; gap: 12px; align-items: start; width: 100%; padding: 12px 0;
   border: 0; border-top: 1px solid var(--line); background: none; color: inherit; font: inherit; font-size: 13px; text-align: left; }
 .comp:first-child { border-top: 0; }
-button.comp:hover { background: var(--line-soft); }
 .comp > span:first-child { color: var(--acc); padding-top: 2px; }
 .track.indet > span { width: 30%; animation: indet 1.2s var(--ease-out) infinite; }
 @keyframes indet { from { transform: translateX(-100%); } to { transform: translateX(340%); } }

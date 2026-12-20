@@ -397,8 +397,7 @@ function uninstallDialog() {
   modal(`<div class="dialog" role="alertdialog" aria-modal="true" aria-labelledby="dlg-t" aria-describedby="dlg-d">
     <h2 id="dlg-t">Odinstalovat Fotosort?</h2>
     <p id="dlg-d">Aplikace se zavře a odinstaluje. Knihovna fotek ani fotky v ní se nezmění.</p>
-    <label class="row" style="gap:10px;align-items:flex-start;justify-content:flex-start;flex-wrap:nowrap;font-size:13px"><input type="checkbox" id="un-data" style="margin-top:2px">
-      <span style="flex:1;min-width:0">Smazat i nastavení a AI modely<small class="hint" style="display:block;font-size:12px">Včetně tvých natrénovaných modelů (<span class="mono">${esc(S.init.dataDir)}</span>). Když je necháš, nová instalace je převezme.</small></span></label>
+    ${toggle('id="un-data"', false, "", `Smazat i nastavení a AI modely<small class="hint" style="display:block;font-size:12px">Včetně tvých natrénovaných modelů (<span class="mono">${esc(S.init.dataDir)}</span>). Když je necháš, nová instalace je převezme.</small>`)}
     <div class="row"><button class="btn" data-act="close-modal">Nechat</button>
       <button class="btn danger-solid" data-act="do-uninstall">Odinstalovat</button></div></div>`);
 }
@@ -552,14 +551,19 @@ function refreshPreview(delay = 0) {
   }, delay);
 }
 
+// Přepínač s popiskem: na klik reaguje jen pilulka, popisek je obyčejný text (aria-labelledby).
+let swN = 0;
+const toggle = (attrs, on, dis, body) => { const id = `sw${++swN}`;
+  return `<div class="check"><input type="checkbox" class="switch" role="switch" aria-labelledby="${id}" ${attrs} ${on ? "checked" : ""} ${dis || ""}><span id="${id}" style="flex:1;min-width:0">${body}</span></div>`; };
+
 function optsHtml() {
   const o = S.opts, dis = S.init.ai ? "" : "disabled", models = S.init.models || [];
   const select = models.length ? `<label class="field">Model
       <select data-model-select ${dis}><option value="">LAION (obecný)</option>
         ${models.map((x) => `<option value="${esc(x.id)}" ${x.active ? "selected" : ""}>${esc(x.name)}</option>`).join("")}</select></label>` : "";
   return `${select}
-    <label class="check"><input type="checkbox" class="switch" role="switch" data-opt="ai" ${o.ai && S.init.ai ? "checked" : ""} ${dis}><span>AI hodnocení a zavřené oči<br><span class="hint" style="font-size:12px">${S.init.ai ? "Bez něj jen ostrost, série a expozice" : "Není nainstalované – proběhne jen technická kontrola"}</span></span></label>
-    <label class="check"><input type="checkbox" class="switch" role="switch" data-opt="categories" ${o.categories ? "checked" : ""} ${dis}><span>Klíčová slova podle obsahu<br><span class="hint" style="font-size:12px">Lidi, krajina, zvířata… do XMP</span></span></label>
+    ${toggle('data-opt="ai"', o.ai && S.init.ai, dis, `AI hodnocení a zavřené oči<br><span class="hint" style="font-size:12px">${S.init.ai ? "Bez něj jen ostrost, série a expozice" : "Není nainstalované – proběhne jen technická kontrola"}</span>`)}
+    ${toggle('data-opt="categories"', o.categories, dis, 'Klíčová slova podle obsahu<br><span class="hint" style="font-size:12px">Lidi, krajina, zvířata… do XMP</span>')}
     <div class="field">Přísnost
       <div class="tabs" role="radiogroup" aria-label="Přísnost" style="display:flex">${[1, 2, 3].map((v) =>
         `<button role="radio" style="flex:1" aria-checked="${o.strictness === v}" aria-selected="${o.strictness === v}" data-act="strict" data-v="${v}" ${dis}>${STRICT[v][0]}</button>`).join("")}</div>
@@ -617,8 +621,7 @@ function trainForm(on) {
   if (!S.train) S.train = { crit: { ...S.init.criteria, ...(S.init.models?.[0]?.criteria || {}) }, name: "" };
   const c = S.train.crit, years = S.init.years || [], dis = on ? "" : "disabled";
   const [from, to] = c.years || [years[0], years[years.length - 1]];
-  const box = (k, label, hint) => `<label class="check"><input type="checkbox" data-crit="${k}" ${c[k] ? "checked" : ""} ${dis}>
-    <span>${label}${hint ? `<br><span class="hint">${hint}</span>` : ""}</span></label>`;
+  const box = (k, label, hint) => toggle(`data-crit="${k}"`, c[k], dis, `${label}${hint ? `<br><span class="hint">${hint}</span>` : ""}`);
   const yearSel = (k, val) => `<select data-crit="${k}" ${dis} aria-label="${k === "from" ? "Od roku" : "Do roku"}" style="width:auto">
     ${years.map((y) => `<option ${y === val ? "selected" : ""}>${y}</option>`).join("")}</select>`;
   return `<div class="stack" style="gap:18px;font-size:13px;color:var(--body);line-height:1.5">
@@ -627,14 +630,14 @@ function trainForm(on) {
     <fieldset class="crit"><legend>Vybraná fotka je <span class="hint">(stačí jedno)</span></legend>
       ${box("exports", "Export v _upraveno", "Fotky, které jsi upravil")}
       ${box("narrow", "Ve složce _vyber\\uzke")}
-      <label class="check"><input type="checkbox" data-crit="stars" ${c.min_rating ? "checked" : ""} ${dis}>
-        <span class="row" style="gap:8px;flex-wrap:nowrap">Hodnocení
+      <div class="check"><input type="checkbox" class="switch" role="switch" aria-label="Hodnocení" data-crit="stars" ${c.min_rating ? "checked" : ""} ${dis}>
+        <span class="row" style="gap:8px;flex-wrap:nowrap;margin-top:-4px">Hodnocení
           <select data-crit="min_rating" ${dis || (c.min_rating ? "" : "disabled")} aria-label="Kolik hvězdiček" style="width:auto;height:28px">
             <option value="4" ${c.min_rating === 4 ? "selected" : ""}>aspoň 4 ★</option>
-            <option value="5" ${c.min_rating !== 4 ? "selected" : ""}>5 ★</option></select></span></label>
+            <option value="5" ${c.min_rating !== 4 ? "selected" : ""}>5 ★</option></select></span></div>
       ${box("flag", "Vlajka „vybráno“ v Lightroomu")}
       ${box("restored", "Vrácená při kontrole", "AI ji vyřadila a tys ji vrátil do výběru")}
-      ${hasPositive(c) ? "" : '<span class="hint">Zaškrtni aspoň jedno, jinak se model nemá z čeho učit.</span>'}
+      ${hasPositive(c) ? "" : '<span class="hint">Zapni aspoň jedno, jinak se model nemá z čeho učit.</span>'}
     </fieldset>
     <fieldset class="crit"><legend>Nevybraná fotka je</legend>
       <span>Zbytek _vyber</span>
@@ -1455,7 +1458,6 @@ async function act(name, el, e = {}) {
       else { const r = await call("save_settings", { by_year: by }); if (r) { S.init = r; render(); } }
       break;
     }
-    case "comp": { const k = el.dataset.id; S.setup.comps[k] = !S.setup.comps[k]; render(); break; }
     case "download": await download(S.init.components.filter((c) => !c.ready).map((c) => c.id)); break;
     case "open": call("open_path", el.dataset.path); break;
     case "lightroom": call("open_lightroom"); break;
@@ -1618,6 +1620,7 @@ document.addEventListener("change", async (e) => {
   }
   if (t.dataset.rename != null) { if (await modelCall("rename_model", t.dataset.rename, t.value)) render(); return; }
   if (t.dataset.crit != null) { setCrit(t); return; }
+  if (t.dataset.comp) { S.setup.comps[t.dataset.comp] = t.checked; render(); $(`[data-comp="${t.dataset.comp}"]`)?.focus(); return; }
   if (t.type !== "checkbox" || !t.dataset.opt) return;
   S.opts[t.dataset.opt] = t.checked;
 });
@@ -1710,7 +1713,7 @@ function compsHtml() {
         ${busy ? '<span class="track indet"><span></span></span>' : ""}</span>
       <span class="num ${c.ready ? "st-good" : "hint"}" style="font-size:12px;white-space:nowrap">${state}</span>`;
     return st && !c.ready
-      ? `<button class="comp" role="checkbox" aria-checked="${on}" data-act="comp" data-id="${c.id}"><input type="checkbox" tabindex="-1" aria-hidden="true" ${on ? "checked" : ""}>${inner}</button>`
+      ? `<div class="comp"><input type="checkbox" class="switch" role="switch" aria-label="${esc(c.name)}" data-comp="${c.id}" ${on ? "checked" : ""}>${inner}</div>`
       : `<div class="comp"><span>${c.ready ? ICON.check : ""}</span>${inner}</div>`;
   }).join("");
   const missing = S.init.components.filter((c) => !c.ready);
