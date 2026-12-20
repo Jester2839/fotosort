@@ -182,7 +182,7 @@ V okně je to panel „Osobní model“ na startu: seznam verzí, přepínač me
 (klikni do názvu) a mazání (zapnutý model smazat nejde). Model ze starší verze Fotosortu se sám
 převede na verzi „Původní model“.
 Embeddingy se ukládají do cache, takže opakovaný `train` (např. po pár nových akcích) je rychlý.
-5 ★ a vlajky „vybráno“ se čtou i z katalogu Lightroomu (`LIGHTROOM_CATALOG` v `config.py`, výchozí
-`Obrázky\Lightroom\Lightroom Catalog.lrcat`), takže je nemusíš ukládat do XMP (Ctrl+S). Katalog se jen
+5 ★ a vlajky „vybráno“ se čtou i z katalogu Lightroomu (vybereš ho v průvodci nebo v Nastavení,
+výchozí `Obrázky\Lightroom\Lightroom Catalog.lrcat`), takže je nemusíš ukládat do XMP (Ctrl+S). Katalog se jen
 zkopíruje do dočasné složky a čte se z kopie, originál se nemění. U fotky, která je v katalogu, rozhoduje
 katalog; ostatní se řídí XMP. Když katalog chybí nebo nejde přečíst, trénink jede jen podle souborů.
