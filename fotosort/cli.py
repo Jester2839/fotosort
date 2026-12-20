@@ -255,15 +255,27 @@ def cmd_ai(args: argparse.Namespace) -> int:
     if unknown := set(ids) - set(models.COMPONENTS):
         print(f"Neznámá komponenta: {', '.join(unknown)} (jde aesthetic, eyes)")
         return 2
-    if args.cpu:
+    if args.gpu:
+        import time
+        time.sleep(3)  # appka se zavírá a pouští torch
+        try:
+            models.install_libs(ids, quiet=False, gpu=True)
+        except RuntimeError as exc:
+            models.DOWNLOAD["error"] = str(exc)
+    elif args.cpu:
         models.install_libs(ids, quiet=False, cpu=True)
-    models._download(ids, quiet=False)
+    if not models.DOWNLOAD["error"]:
+        models._download(ids, quiet=False)
     if models.DOWNLOAD["error"]:
         print(f"\nNepovedlo se: {models.DOWNLOAD['error']}\nStáhnout jde i později z appky: Nastavení → AI modely.")
         if args.pauza:  # instalátor: okno konzole by se hned zavřelo a chyba by nešla přečíst
             input("\nZavři Enterem…")
         return 1
     print("\nAI je připravená.")
+    if args.gpu:
+        from . import updater
+        print("Otevírám Fotosort…")
+        updater.restart()
     return 0
 
 
@@ -311,6 +323,7 @@ def main(argv: list[str] | None = None) -> int:
     a = sub.add_parser("ai", help="nainstalovat AI knihovny (torch: NVIDIA/CPU) a stáhnout modely")
     a.add_argument("components", nargs="*", help="aesthetic, eyes (výchozí obě)")
     a.add_argument("--cpu", action="store_true", help="torch jen pro procesor i s kartou NVIDIA")
+    a.add_argument("--gpu", action="store_true", help="přeinstalovat torch pro kartu NVIDIA (místo verze pro procesor)")
     a.add_argument("--pauza", action="store_true", help=argparse.SUPPRESS)  # pro instalátor
     a.set_defaults(func=cmd_ai)
 

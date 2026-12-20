@@ -118,7 +118,7 @@ function topbar() {
     <span class="grow"></span>${job}
     ${S.update?.available ? '<button class="btn link" data-act="mod" data-mod="library">Nová verze</button>' : ""}
     <span class="vsep"></span>
-    <span class="status" title="${ai ? `Lokální AI připravena${dev === "gpu" ? ` · ${S.aiInfo.name}` : dev === "cpu" ? " · bez NVIDIA karty poběží pomaleji" : ""}` : "AI není nainstalovaná – jen technická kontrola"}">${ICON.chip}${ai ? `AI${dev ? ` · ${dev.toUpperCase()}` : ""}` : "Bez AI"}</span>
+    <span class="status" title="${ai ? `Lokální AI připravena${dev === "gpu" ? ` · ${S.aiInfo.name}` : dev === "cpu" ? (S.aiInfo.problem ? " · běží na procesoru, i když máš NVIDIA: viz Nastavení → AI modely" : " · bez NVIDIA karty poběží pomaleji") : ""}` : "AI není nainstalovaná – jen technická kontrola"}">${ICON.chip}${ai ? `AI${dev ? ` · ${dev.toUpperCase()}` : ""}` : "Bez AI"}</span>
     <button class="icon-btn" data-act="settings" aria-label="Nastavení" title="Nastavení" ${S.screen === "settings" ? 'aria-current="page"' : ""}>${ICON.gear}</button>`;
 }
 
@@ -1504,6 +1504,11 @@ async function act(name, el, e = {}) {
       if (r) toast("Aktualizováno, restartuji…", true); else { S.updating = false; render(); }
       break;
     }
+    case "reinstall-gpu": {
+      const r = await call("reinstall_gpu");
+      if (r) toast("Fotosort se zavře, AI pro grafiku se nainstaluje v novém okně a pak se znovu otevře.", true);
+      break;
+    }
     case "close-modal": closeModal(); break;
   }
 }
@@ -1674,11 +1679,22 @@ function compsHtml() {
     ${S.screen === "settings" && missing.length && !dl.running ? '<button class="btn" data-act="download">Stáhnout teď</button>' : ""}</div></div>`;
 }
 
+// Proč AI neběží na kartě NVIDIA, kterou počítač má.
+const GPU_PROBLEM = {
+  cpu_torch: "Je nainstalovaná AI pro procesor. Přeinstaluj ji pro grafickou kartu.",
+  driver: "AI pro grafiku je nainstalovaná, ale ovladač karty ji nepustí. Aktualizuj ovladač NVIDIA (nvidia.com/drivers) a restartuj počítač.",
+  old_driver: "Ovladač karty je moc starý nebo nejde přečíst. Aktualizuj ovladač NVIDIA (nvidia.com/drivers) a restartuj počítač.",
+};
+
 function aiDevice() {
-  const a = S.aiInfo;
-  return `<div class="infobox">${ICON.chip}<span style="flex:1">${!a ? '<span class="hint">Zjišťuji grafickou kartu…</span>'
+  const a = S.aiInfo, why = GPU_PROBLEM[a?.problem];
+  const label = !a ? '<span class="hint">Zjišťuji grafickou kartu…</span>'
     : a.device === "gpu" ? `<b>${esc(a.name)}</b> <span class="hint">· AI poběží na grafické kartě</span>`
-    : '<b>Bez NVIDIA karty</b> <span class="hint">· AI poběží na procesoru, pomaleji</span>'}</span>
+    : why ? `<b>${esc(a.name)}</b> <span class="hint">· AI teď běží na procesoru. ${why}</span>`
+    : '<b>Bez NVIDIA karty</b> <span class="hint">· AI poběží na procesoru, pomaleji</span>';
+  const fix = a?.problem === "cpu_torch" && S.screen === "settings"
+    ? `<button class="btn" data-act="reinstall-gpu" ${S.dl?.running ? "disabled" : ""} title="Stáhne ~2,5 GB, Fotosort se zavře a po instalaci znovu otevře">Přeinstalovat AI pro GPU</button>` : "";
+  return `<div class="infobox">${ICON.chip}<span style="flex:1">${label}</span>${fix}
     ${a?.device ? `<span class="num ${a.device === "gpu" ? "st-good" : "hint"}" style="font-size:12px;font-weight:600">${a.device.toUpperCase()}</span>` : ""}</div>`;
 }
 

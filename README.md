@@ -117,7 +117,7 @@ smaž je ručně, jestli je nechceš.
 - **Instalačka nejde spustit / varování SmartScreen**: Další informace → Přesto spustit (viz Instalace).
 - **Okno se neotevře nebo je prázdné**: chybí WebView2. Stáhni „Evergreen Bootstrapper“ ze stránek Microsoftu a nainstaluj.
 - **„AI není nainstalovaná – jen technická kontrola“**: Nastavení → AI modely → stáhnout. Potřebuje internet jen jednou.
-- **AI běží na procesoru, i když máš NVIDIA**: aktualizuj ovladač NVIDIA a v Nastavení → AI modely stáhni AI znovu.
+- **AI běží na procesoru, i když máš NVIDIA**: Nastavení → AI modely řekne proč. Když je nainstalovaná AI pro procesor, klikni na **Přeinstalovat AI pro GPU** (stáhne ~2,5 GB, Fotosort se zavře a znovu otevře). Když hlásí ovladač, nainstaluj nejnovější z nvidia.com/drivers a restartuj počítač.
 - **Karta se nenačte**: zkontroluj, že je čtečka připojená a na kartě je složka `DCIM`.
 - **Trénink nevidí hvězdičky z Lightroomu**: vyber správný katalog v Nastavení → Lightroom, nebo v Lightroomu ulož metadata (Ctrl+S).
 - **Lightroom se z Fotosortu neotevře**: Fotosort ho hledá ve výchozí složce `C:\Program Files\Adobe\Adobe Lightroom Classic`.

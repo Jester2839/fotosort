@@ -61,44 +61,101 @@ def _hf_cached(repo: str) -> bool:
     return snaps.is_dir() and any(f.is_file() for f in snaps.rglob("*"))
 
 
-@functools.cache
-def nvidia_cuda() -> tuple[int, int] | None:
-    """Verze CUDA, kterou umí ovladač NVIDIA (z nvidia-smi), nebo None bez karty NVIDIA."""
-    exe = shutil.which("nvidia-smi")
-    if not exe:
-        return None
+# Kde nvidia-smi bývá, když není v PATH (pythonw ze zástupce, starší ovladače).
+SMI_PATHS = [r"C:\Windows\System32\nvidia-smi.exe", r"C:\Program Files\NVIDIA Corporation\NVSMI\nvidia-smi.exe"]
+# Ovladač NVIDIA → nejvyšší CUDA, kterou umí (tabulka NVIDIA); jen když nvidia-smi verzi CUDA neřekne.
+DRIVER_CUDA = [(580, (13, 0)), (570, (12, 8)), (560, (12, 6))]
+
+
+def _out(cmd: list[str]) -> str:
     try:
-        out = subprocess.run([exe], capture_output=True, text=True, timeout=20,
-                             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)).stdout
+        return subprocess.run(cmd, capture_output=True, text=True, timeout=20, errors="replace",
+                              creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)).stdout or ""
     except (OSError, subprocess.TimeoutExpired):
-        return None
-    m = re.search(r"CUDA Version:\s*(\d+)\.(\d+)", out)
-    return (int(m[1]), int(m[2])) if m else None
+        return ""
+
+
+def _driver_cuda(driver: float) -> tuple[int, int] | None:
+    return next((cuda for d, cuda in DRIVER_CUDA if driver >= d), None)
+
+
+@functools.cache
+def nvidia() -> dict | None:
+    """Karta NVIDIA: {"name", "cuda": (major, minor) nebo None}; None, když žádná není."""
+    exe = shutil.which("nvidia-smi") or next((p for p in SMI_PATHS if Path(p).exists()), None)
+    if exe:
+        q = _out([exe, "--query-gpu=name,driver_version", "--format=csv,noheader"]).strip().splitlines()
+        if q:
+            name, _, drv = q[0].rpartition(",")
+            m = re.search(r"CUDA (?:Driver )?Version:\s*(\d+)\.(\d+)", _out([exe]))
+            drv = re.match(r"\s*(\d+(?:\.\d+)?)", drv)
+            cuda = (int(m[1]), int(m[2])) if m else _driver_cuda(float(drv[1])) if drv else None
+            return {"name": name.strip() or "Karta NVIDIA", "cuda": cuda}
+    # Bez nvidia-smi o kartě ví aspoň Windows (WMI); verze ovladače 32.0.15.8097 = 580.97.
+    wmi = _out(["powershell", "-NoProfile", "-Command",
+                "Get-CimInstance Win32_VideoController | ForEach-Object { $_.Name + ';' + $_.DriverVersion }"])
+    for line in wmi.splitlines():
+        name, _, ver = line.partition(";")
+        if "nvidia" in name.lower():
+            digits = ver.strip().replace(".", "")[-5:]
+            return {"name": name.strip(), "cuda": _driver_cuda(int(digits) / 100) if digits.isdigit() else None}
+    return None
+
+
+def nvidia_cuda() -> tuple[int, int] | None:
+    """Verze CUDA, kterou umí ovladač NVIDIA, nebo None (bez karty / neznámý ovladač)."""
+    card = nvidia()
+    return card["cuda"] if card else None
+
+
+def gpu_status() -> dict:
+    """Na čem poběží AI a proč ne na grafice. problem: cpu_torch | driver | old_driver | ""."""
+    card = nvidia()
+    name = card["name"] if card else ""
+    try:
+        import torch
+    except ImportError:  # knihovny ještě nejsou: podle karty, ať průvodce řekne GPU/CPU
+        return {"device": "gpu" if card else "cpu", "name": name, "problem": "old_driver" if card and not card["cuda"] else ""}
+    if torch.cuda.is_available():
+        return {"device": "gpu", "name": torch.cuda.get_device_name(0), "problem": ""}
+    problem = "" if not card else "cpu_torch" if torch.version.cuda is None else "driver"
+    return {"device": "cpu", "name": name, "problem": problem}
 
 
 def _pip(args: list[str], quiet: bool) -> None:
+    _pip_run(["install", "--no-warn-script-location", *args], quiet)
+
+
+def _pip_run(args: list[str], quiet: bool) -> None:
     from .updater import python_console
-    cmd = [python_console(), "-m", "pip", "install", "--no-warn-script-location", *(["-q"] if quiet else []), *args]
+    cmd = [python_console(), "-m", "pip", *args, *(["-q"] if quiet else [])]
     out = subprocess.run(cmd, capture_output=quiet, text=True,
                          creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0) if quiet else 0)
     if out.returncode:
-        raise RuntimeError(f"pip install {' '.join(args)} selhal: {(out.stderr or '').strip()[-400:]}")
+        raise RuntimeError(f"pip {' '.join(args)} selhal: {(out.stderr or '').strip()[-400:]}")
 
 
-def install_libs(ids: list[str], quiet: bool = True, cpu: bool = False) -> None:
-    """pip install knihoven pro komponenty; torch podle karty (CUDA pro NVIDIA, jinak CPU)."""
+def install_libs(ids: list[str], quiet: bool = True, cpu: bool = False, gpu: bool = False) -> None:
+    """pip install knihoven pro komponenty; torch podle karty (CUDA pro NVIDIA, jinak CPU).
+    gpu=True: vyměnit už nainstalovaný torch za verzi pro NVIDIA (bez návratu k CPU)."""
     todo = [k for k in ids if not _installed(k)]
-    if "aesthetic" in todo and importlib.util.find_spec("torch") is None:
+    if gpu:
+        if not nvidia_cuda():
+            raise RuntimeError("Karta NVIDIA nebo její ovladač nejde najít. Nainstaluj nejnovější ovladač "
+                               "z nvidia.com/drivers, restartuj počítač a zkus to znovu.")
+        _pip_run(["uninstall", "-y", "torch", "torchvision"], quiet)
+    if gpu or ("aesthetic" in todo and importlib.util.find_spec("torch") is None):
         cuda = None if cpu else nvidia_cuda()
-        builds = [tag for ver, tag in TORCH_CUDA if cuda and ver <= cuda] + ["cpu"]
+        builds = [tag for ver, tag in TORCH_CUDA if cuda and ver <= cuda] + ([] if gpu else ["cpu"])
         for i, tag in enumerate(builds):
             print(f"Instaluji PyTorch ({'NVIDIA ' + tag if tag != 'cpu' else 'procesor'})…", flush=True)
             try:
                 _pip(["torch", "torchvision", "--index-url", TORCH_INDEX + tag], quiet)
                 break
-            except RuntimeError:
+            except RuntimeError as exc:
                 if i == len(builds) - 1:
                     raise
+                print(f"  {tag} nešlo nainstalovat ({str(exc)[-200:]}), zkouším další.", flush=True)
     for k in todo:
         print(f"Instaluji knihovny: {COMPONENTS[k][0]}…", flush=True)
         _pip(LIBS[k], quiet)
