@@ -1,5 +1,14 @@
 # Návrh nového vzhledu (roadmapa bod 7)
 
+**Verze 4 (21. 12. 2026) — implementováno v kódu (`fotosort/gui/web/style.css`, `app.js`, `fotosort/gui/app.py`):**
+- **Design systém v4 („tichý nástroj, ve kterém je hlavní fotka“):** čistá neutrální šedá `R = G = B` (`#121212` / `#181818` / `#1F1F1F` / `#282828` / `#2B2B2B`) + volitelný světlý neutrální motiv v Nastavení. Jedno písmo bez monospace a verzálek, tabulkové číslice všude, nejvýš jedno bílé hlavní tlačítko na obrazovce.
+- **Sjednocené pilulkové přepínače zarovnané vpravo** napříč celou aplikací (Import, Modely, Průvodce, Nastavení, dialog Roztřídit). Tiché obrysové checkboxy jen pro výběr položek v Knihovně.
+- **Roztahovatelné a sbalitelné postranní panely** všude (`Ctrl+[`, `Ctrl+]`, tažení za okraj, dvojklik = výchozí šířka) a **slider velikosti zaplněný zleva**.
+- **Knihovna:** čistá hlavička s počtem akcí a fotek, funkce *Zobrazit posledních X* se stepperem a kolečkem myši, vyhledávání (`Ctrl+F`), pravý časový skok po letech a měsících (živě sleduje scroll a při krátkém výpisu se skryje), tabulka s legendou přímo v hlavičce a pevný spodní řádek s hromadným výběrem.
+- **Kontrola akce a Podobné 5 ★:** ikonky v levém panelu skupin, čtvercová mřížka `1:1` s fajfkou `✓` u prohlédnutých vyřazených, 4 pozadí fotek seřazená podle světlosti (`Černé · Tmavé · Šedé 18 % · Bílé`), horní akce **Dokončit kontrolu…** s 2krokovým dialogem (*Jen označit* vs. *Přesunout do koše*), Lupa 1:1 (`Mezerník`) a **Porovnání vedle sebe (`C`)** pro sérii i libovolné 2 vybrané fotky (`Ctrl+klik`), přehled klávesových zkratek (`?`).
+- **Import:** chronologicky naskládané vycentrované karty akcí přes celou šířku s nepřerušenou řadou dnů a nůžkami `✂` uvnitř, vodorovná oranžová dělicí čára mezi akcemi, validace nepovolených znaků v názvu složky a přepínač *Roztřídit hned po importu* s jedním dynamickým hlavním tlačítkem.
+- **Modely, Průvodce a Nastavení:** čistá tabulka modelů s inline přejmenováním, dvousloupcové Nastavení rozdělené do kategorií s ikonkami (vč. sekce Lightroom a Vzhled).
+
 **Verze 3 (14. 12. 2026), profesionálnější vzhled a UX:** mockup https://claude.ai/artifact/NmsPwss5UKoFs9dovngDGF
 (Knihovna, Kontrola akce, Import, Modely, průvodce prvním spuštěním, ovládací prvky a stavy). Mění proti v2:
 - Jediný akcent je oranžová z loga `#e8a33a` s významem „zapnuto / běží / čeká na tebe“: zaškrtnuté prvky,
