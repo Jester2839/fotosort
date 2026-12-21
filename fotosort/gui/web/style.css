@@ -241,6 +241,7 @@ select {
 }
 select option { background: var(--s2); color: var(--t1); }
 select.sort { width: auto; height: 32px; }
+select:disabled { opacity: 0.4; cursor: not-allowed; }
 
 /* Pilulkové přepínače (sjednocené, zarovnané vpravo) */
 input[type=checkbox].switch {
@@ -405,8 +406,19 @@ body.resizing { cursor: col-resize !important; user-select: none !important; }
 .yr + .yr { margin-top: 24px; }
 .year { display: flex; align-items: baseline; gap: 8px; margin: 0 0 14px; font-size: 14px; font-weight: 600; color: var(--t1); }
 .year span { font-size: 12.5px; font-weight: 400; color: var(--t3); }
+.yr .month { display: flex; align-items: baseline; gap: 6px; margin: 0 0 10px; font-size: 13px; font-weight: 600; color: var(--t2); }
+.yr .month span { font-size: 12px; font-weight: 400; color: var(--t3); }
+.yr .ev-grid + .month { margin-top: 24px; }
+/* Skok z časové osy: cíl zůstane pod horním okrajem a akce měsíce krátce prosvětlí (bez barvy, kvůli fotkám) */
+.yr, .yr .month, .ev { scroll-margin-top: 16px; }
+.ev::before {
+  content: ""; position: absolute; inset: -6px; z-index: -1; border-radius: 10px;
+  background: var(--s3); opacity: 0; pointer-events: none;
+}
+.ev.flash::before { animation: ev-flash 1500ms var(--ease); }
+@keyframes ev-flash { 0% { opacity: 0; } 15%, 45% { opacity: 1; } 100% { opacity: 0; } }
 
-.ev-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(var(--card, 235px), 100%), 1fr)); gap: 24px 16px; }
+.ev-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(var(--card, 235px), 100%), 1fr)); gap: 24px 16px; isolation: isolate; }
 .ev { position: relative; display: flex; flex-direction: column; gap: 8px; min-width: 0; }
 .mosaic {
   position: relative; aspect-ratio: 3 / 2; display: grid;
@@ -448,25 +460,31 @@ body.resizing { cursor: col-resize !important; user-select: none !important; }
 .ev:hover .done-btn, .tr:hover .done-btn, .done-btn:focus-visible, .done-btn[aria-pressed="true"] { opacity: 1; }
 .done-btn[aria-pressed="true"] { color: var(--t3); }
 
-/* Pravá časová osa v Knihovně: roky, měsíce jako tečky, aktuální měsíc celým názvem */
+/* Pravá časová osa v Knihovně: roky jako položky panelu, měsíce s akcemi jako tečky,
+   aktuální měsíc celým názvem. Míry stejné jako .groups / .set-nav. */
 .lib-timeline {
-  flex: none; display: flex; flex-direction: column; gap: 14px;
-  padding: 16px 8px 16px 14px; overflow-y: auto; user-select: none; background: var(--s1);
+  flex: none; padding: 12px; background: var(--s1); overflow-y: auto; user-select: none;
+  display: flex; flex-direction: column; gap: 8px;
 }
-.tl-year { display: flex; flex-direction: column; align-items: flex-start; }
+.lib-timeline h2 { font-size: 12px; color: var(--t3); font-weight: 500; padding: 2px 10px 0; }
+.tl-year { display: flex; flex-direction: column; gap: 2px; }
 .lib-timeline button {
-  border: 0; background: transparent; border-radius: 4px; color: var(--t3);
-  display: flex; align-items: center; min-height: 18px; padding: 0 6px; max-width: 100%;
+  display: flex; align-items: center; gap: 8px; width: 100%; padding: 0 10px;
+  border: 0; border-radius: 6px; background: none; color: var(--t3); font-size: 13px; text-align: left;
 }
-.lib-timeline .yr-btn { font-size: 13px; font-weight: 600; color: var(--t2); min-height: 24px; margin-bottom: 2px; }
+.lib-timeline .tl-lbl { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lib-timeline .yr-btn { height: 32px; color: var(--t2); font-weight: 600; }
+.lib-timeline .yr-btn .num { font-size: 12px; font-weight: 400; color: var(--t3); }
 .lib-timeline .yr-btn.on { color: var(--t1); }
-.lib-timeline .tl-month i { width: 5px; height: 5px; border-radius: 50%; background: currentColor; transition: transform 120ms; }
-.lib-timeline .tl-month span { display: none; font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.lib-timeline .tl-month.on { color: var(--t1); background: var(--s3); min-height: 22px; margin: 2px 0; }
+.lib-timeline .tl-month { height: 20px; }
+.lib-timeline .tl-month i { width: 6px; height: 6px; border-radius: 50%; background: currentColor; opacity: 0.7; transition: transform 120ms var(--ease), opacity 120ms; }
+.lib-timeline .tl-month .tl-lbl { display: none; }
+.lib-timeline .tl-month.on { height: 32px; margin: 2px 0; background: var(--s3); color: var(--t1); font-weight: 600; }
 .lib-timeline .tl-month.on i { display: none; }
-.lib-timeline .tl-month.on span { display: block; font-weight: 600; }
-.lib-timeline button:hover { color: var(--t1); }
-.lib-timeline .tl-month:hover i { transform: scale(1.5); }
+.lib-timeline .tl-month.on .tl-lbl { display: block; }
+.lib-timeline button:hover { background: var(--s2); color: var(--t1); }
+.lib-timeline .tl-month.on:hover { background: var(--s3); }
+.lib-timeline .tl-month:hover i { opacity: 1; transform: scale(1.35); }
 
 /* Knihovna: seznam (tabulka) */
 .table { border: 1px solid var(--line); border-radius: 8px; overflow: hidden; background: var(--bg); }
