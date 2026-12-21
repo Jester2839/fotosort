@@ -86,6 +86,7 @@ const S = {
   libLast: +localStorage.getItem("fotosort.libLast") || 30,
   libCard: +localStorage.getItem("fotosort.libCard") || 235,
   libSort: localStorage.getItem("fotosort.libSort") || "desc",
+  libGroup: localStorage.getItem("fotosort.libGroup") || "year",
   libSel: new Set(),
   libAnchor: "",
   lastDone: null,
@@ -280,6 +281,9 @@ function renderLibrary() {
           <select class="sort" data-lib-sort aria-label="Řadit akce">
             ${[["desc", "Nejnovější focení"], ["asc", "Nejstarší focení"], ["edit", "Poslední úprava"]].map(([v, l]) =>
               `<option value="${v}" ${S.libSort === v ? "selected" : ""}>${l}</option>`).join("")}</select>
+          <select class="sort" data-lib-group aria-label="Seskupit akce" title="Seskupení karet (jen při řazení podle data focení)">
+            ${[["year", "Po rocích"], ["month", "Po měsících"]].map(([v, l]) =>
+              `<option value="${v}" ${S.libGroup === v ? "selected" : ""}>${l}</option>`).join("")}</select>
           <div class="tabs" role="group" aria-label="Zobrazení">
             <button data-act="lib-view" data-view="grid" aria-pressed="${grid}" title="Karty s mozaikou" style="padding:0 7px">${ICON.grid}</button>
             <button data-act="lib-view" data-view="list" aria-pressed="${!grid}" title="Seznam" style="padding:0 7px">${ICON.list}</button></div>
@@ -310,11 +314,15 @@ function renderRows() {
   const more = found.length > rows.length ? `<div class="more"><span class="hint num">Zobrazeno ${n(rows.length)} z ${n(found.length)} akcí</span>
     <button class="btn sm" data-act="lib-limit" data-n="0">Zobrazit všechny</button></div>` : "";
 
+  const grp = $("[data-lib-group]"); if (grp) grp.disabled = S.libView !== "grid" || S.libSort === "edit";
   if (S.libView === "grid") {
     const cnt = (k) => `${n(k)} ${plural(k, "akce", "akce", "akcí")}`;
     const groups = S.libSort === "edit" ? [["", rows]] : [...Map.groupBy(rows, (r) => r.year)];
+    const grid = (list) => S.libGroup === "month"
+      ? [...Map.groupBy(list, (r) => r.month)].map(([m, ms]) => `<h3 class="month">${MONTHS[+m - 1] || "Bez data"} <span>· ${cnt(ms.length)}</span></h3><div class="ev-grid">${ms.map(cardTile).join("")}</div>`).join("")
+      : `<div class="ev-grid">${list.map(cardTile).join("")}</div>`;
     box.innerHTML = `${groups.map(([y, list]) => y
-      ? `<section class="yr" id="yr-${esc(y)}"><h2 class="year">${esc(y)} <span>· ${cnt(list.length)}</span></h2><div class="ev-grid">${list.map(cardTile).join("")}</div></section>`
+      ? `<section class="yr" id="yr-${esc(y)}"><h2 class="year">${esc(y)} <span>· ${cnt(list.length)}</span></h2>${grid(list)}</section>`
       : `<div class="ev-grid">${list.map(cardTile).join("")}</div>`).join("")}
       ${rows.length ? "" : '<p class="hint" style="padding:16px 4px">Žádná akce neodpovídá filtru.</p>'}${more}`;
     renderTimeline(rows);
@@ -2297,6 +2305,7 @@ document.addEventListener("input", (e) => {
 
 document.addEventListener("change", async (e) => {
   const t = e.target;
+  if (t.dataset.libGroup != null) { S.libGroup = t.value; localStorage.setItem("fotosort.libGroup", S.libGroup); renderRows(); return; }
   if (t.dataset.libSort != null) { S.libSort = t.value; localStorage.setItem("fotosort.libSort", S.libSort); renderRows(); return; }
   if (t.dataset.finChoice != null) { S.finishChoice = t.value; finishReviewDialog(); return; }
   if (t.dataset.act === "naming-sw" || t.dataset.act === "comp") { act(t.dataset.act, t, e); return; }

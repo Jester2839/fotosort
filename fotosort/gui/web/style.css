@@ -241,6 +241,7 @@ select {
 }
 select option { background: var(--s2); color: var(--t1); }
 select.sort { width: auto; height: 32px; }
+select:disabled { opacity: 0.4; cursor: not-allowed; }
 
 /* Pilulkové přepínače (sjednocené, zarovnané vpravo) */
 input[type=checkbox].switch {
@@ -405,6 +406,9 @@ body.resizing { cursor: col-resize !important; user-select: none !important; }
 .yr + .yr { margin-top: 24px; }
 .year { display: flex; align-items: baseline; gap: 8px; margin: 0 0 14px; font-size: 14px; font-weight: 600; color: var(--t1); }
 .year span { font-size: 12.5px; font-weight: 400; color: var(--t3); }
+.yr .month { display: flex; align-items: baseline; gap: 6px; margin: 0 0 10px; font-size: 13px; font-weight: 600; color: var(--t2); }
+.yr .month span { font-size: 12px; font-weight: 400; color: var(--t3); }
+.yr .ev-grid + .month { margin-top: 24px; }
 
 .ev-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(var(--card, 235px), 100%), 1fr)); gap: 24px 16px; }
 .ev { position: relative; display: flex; flex-direction: column; gap: 8px; min-width: 0; }
