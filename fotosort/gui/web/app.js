@@ -358,14 +358,16 @@ function renderTimeline(rows) {
   const byY = new Map();
   for (const r of rows) {
     if (!r.year) continue;
-    if (!byY.has(r.year)) byY.set(r.year, new Set());
-    if (r.month) byY.get(r.year).add(r.month);
+    if (!byY.has(r.year)) byY.set(r.year, { n: 0, ms: new Set() });
+    const y = byY.get(r.year); y.n++;
+    if (r.month) y.ms.add(r.month);
   }
   const firstKey = rows[0]?.year ? `${rows[0].year}-${rows[0].month}` : "";
   if (!S.activeTimeline || !rows.some((r) => `${r.year}-${r.month}` === S.activeTimeline)) S.activeTimeline = firstKey;
-  tl.innerHTML = [...byY.entries()].map(([y, ms]) => `<div class="tl-year">
-    <button class="yr-btn" data-act="tl-jump" data-tl="${esc(y)}">${esc(y)}</button>
-    ${[...ms].map((m) => { const name = MONTHS[+m - 1]; return name ? `<button class="tl-month" data-act="tl-jump" data-tl="${esc(`${y}-${m}`)}" title="${name} ${esc(y)}" aria-label="${name} ${esc(y)}"><i></i><span>${name}</span></button>` : ""; }).join("")}</div>`).join("");
+  // Jen měsíce, ve kterých nějaká akce je – prázdné měsíce se nevykreslí.
+  tl.innerHTML = `<h2>Časová osa</h2>${[...byY.entries()].map(([y, { n: cnt, ms }]) => `<div class="tl-year">
+    <button class="yr-btn" data-act="tl-jump" data-tl="${esc(y)}"><span class="tl-lbl">${esc(y)}</span><span class="num">${n(cnt)}</span></button>
+    ${[...ms].map((m) => { const name = MONTHS[+m - 1]; return name ? `<button class="tl-month" data-act="tl-jump" data-tl="${esc(`${y}-${m}`)}" title="${name} ${esc(y)}" aria-label="${name} ${esc(y)}"><i></i><span class="tl-lbl">${name}</span></button>` : ""; }).join("")}</div>`).join("")}`;
   tlMarks(S.activeTimeline);
 
   if (!sc.dataset.tlBound) {
@@ -1964,7 +1966,7 @@ const PANEL = {
   inspector: { w: 320, min: 260, max: 560, label: "panel fotky" },
   side: { w: 320, min: 270, max: 480, label: "postranní panel" },
   settings: { w: 228, min: 180, max: 320, left: true, label: "kategorie nastavení" },
-  timeline: { w: 120, min: 90, max: 220, label: "časovou osu" },
+  timeline: { w: 150, min: 110, max: 240, label: "časovou osu" },
 };
 const PANELS = JSON.parse(localStorage.getItem("fotosort.panels") || "{}");
 const savePanels = () => localStorage.setItem("fotosort.panels", JSON.stringify(PANELS));
@@ -1993,7 +1995,12 @@ function panels() {
       if (e.button !== 0 || e.target.closest(".fold")) return;
       const x0 = e.clientX, w0 = el.getBoundingClientRect().width;
       h.setPointerCapture(e.pointerId); h.classList.add("drag"); document.body.classList.add("resizing");
-      const move = (m) => setW(w0 + (d.left ? 1 : -1) * (m.clientX - x0));
+      const move = (m) => {
+        const w = w0 + (d.left ? 1 : -1) * (m.clientX - x0);
+        // Přetažení výrazně pod minimum panel sbalí (jako v Lightroomu / VS Code).
+        if (w < d.min - 48) { up(); h.releasePointerCapture(m.pointerId); p.closed = true; savePanels(); panelState(el); el._rail.querySelector("button").focus(); return; }
+        setW(w);
+      };
       const up = () => { h.removeEventListener("pointermove", move); h.classList.remove("drag"); document.body.classList.remove("resizing"); savePanels(); };
       h.addEventListener("pointermove", move); h.addEventListener("pointerup", up, { once: true }); h.addEventListener("pointercancel", up, { once: true });
     });
