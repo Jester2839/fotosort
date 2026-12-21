@@ -20,7 +20,7 @@ const STRICT = {
   2: ["Vyvážená", "Nejslabších 20 % podle AI jde do _ke_smazani. Nic se nemaže, jen přesouvá."],
   3: ["Přísná", "Nejslabších 30 % jde do _ke_smazani, do výběru ★★★ jen horních 30 %."],
 };
-const MONTHS_SHORT = ["Led", "Úno", "Bře", "Dub", "Kvě", "Čvn", "Čvc", "Srp", "Zář", "Říj", "Lis", "Pro"];
+const MONTHS = ["Leden", "Únor", "Březen", "Duben", "Květen", "Červen", "Červenec", "Srpen", "Září", "Říjen", "Listopad", "Prosinec"];
 
 const svg = (d, s = 16, extra = "") =>
   `<svg aria-hidden="true" width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" ${extra}>${d}</svg>`;
@@ -159,7 +159,14 @@ window.fs = {
   },
 };
 
-function go(screen) { S.screen = screen; closeMenu(); render(); }
+const REDUCE = matchMedia("(prefers-reduced-motion: reduce)");
+const EASE = "cubic-bezier(0.22, 1, 0.36, 1)";
+function go(screen) {
+  const changed = screen !== S.screen;
+  S.screen = screen; closeMenu(); render();
+  // Nová obrazovka jemně najede, aby se obsah neprostřihl natvrdo.
+  if (changed) $("#screen").animate(REDUCE.matches ? { opacity: [0, 1] } : { opacity: [0, 1], transform: ["translateY(6px)", "none"] }, { duration: 180, easing: EASE });
+}
 async function goHome() { S.init = (await call("init")) || S.init; S.libSel.clear(); go("library"); }
 
 // --- horní lišta (48 px) --------------------------------------------------------------------
@@ -215,7 +222,7 @@ function eventInfo(r) {
     date: m ? `${+m[3]}. ${+m[2]}. ${m[1]}` : "",
     shot: m ? `${m[1]}-${m[2]}-${m[3]}` : "",
     year: m ? m[1] : r.path.split(/[\\/]/).slice(-2)[0],
-    monthShort: mNum ? MONTHS_SHORT[mNum - 1] : "",
+    month: m ? m[2] : "",
     short: r.path.split(/[\\/]/).slice(-2).join("\\"),
     status: state === "review" ? `Zkontroluj ${n(s.delete)} vyřazených`
       : state === "ok" ? (r.edited ? "Upraveno v Lightroomu" : s?.reviewed ? "Zkontrolováno" : r.manual ? "Označeno jako hotové" : "Hotovo")
@@ -279,7 +286,7 @@ function renderLibrary() {
         </div>
         <div id="lib-rows"></div>
       </main>
-      <aside class="lib-timeline" id="lib-timeline" aria-label="Časový skok" hidden></aside>
+      <aside class="lib-timeline" id="lib-timeline" aria-label="Časová osa" data-panel="timeline" data-off="1"></aside>
     </div>
     ${all.length ? `<footer class="keys" id="lib-foot"></footer>` : ""}
   </div>`;
@@ -287,11 +294,11 @@ function renderLibrary() {
 }
 
 function renderRows() {
-  const box = $("#lib-rows"), tl = $("#lib-timeline");
+  const box = $("#lib-rows");
   if (!box) return;
   const all = S.init.recent.map(eventInfo);
   if (!all.length) {
-    if (tl) tl.hidden = true;
+    timelineOff(true);
     box.innerHTML = `<div class="empty">${ICON.photo}<b>Knihovna je zatím prázdná</b>
       <p>Vlož SD kartu, import se nabídne sám. Nebo otevři složku s fotkami, kterou už máš na disku.</p>
       <button class="btn" data-act="pick-cull" style="margin-top:6px">Otevřít složku…</button></div>`;
@@ -316,7 +323,7 @@ function renderRows() {
     return;
   }
 
-  if (tl) tl.hidden = true;
+  timelineOff(true);
   box.innerHTML = `<div class="table" role="table" aria-label="Akce">
     <div class="tr head" role="row">
       <span role="columnheader"><input type="checkbox" data-act="lib-sel-toggle" aria-label="Vybrat všechny"></span>
@@ -330,23 +337,36 @@ function renderRows() {
   renderSel();
 }
 
+// Časová osa je postranní panel jako ostatní; data-off ji schová i s táhlem (seznam, řazení podle úprav).
+function timelineOff(off) {
+  const tl = $("#lib-timeline");
+  if (!tl) return;
+  tl.dataset.off = off ? 1 : "";
+  if (tl._handle) panelState(tl);
+}
+
+const tlMarks = (k) => $("#lib-timeline")?.querySelectorAll("[data-tl]").forEach((b) => {
+  b.classList.toggle("on", b.classList.contains("yr-btn") ? k.startsWith(`${b.dataset.tl}-`) || k === b.dataset.tl : k === b.dataset.tl);
+});
+
 function renderTimeline(rows) {
   const tl = $("#lib-timeline"), sc = $("#lib-scroll");
   if (!tl || !sc) return;
   const show = S.libView === "grid" && S.libSort !== "edit" && rows.length >= 5;
-  tl.hidden = !show;
+  timelineOff(!show);
   if (!show) return;
   const byY = new Map();
   for (const r of rows) {
     if (!r.year) continue;
     if (!byY.has(r.year)) byY.set(r.year, new Set());
-    if (r.monthShort) byY.get(r.year).add(r.monthShort);
+    if (r.month) byY.get(r.year).add(r.month);
   }
-  const firstKey = rows[0]?.year ? `${rows[0].year}-${rows[0].monthShort}` : "";
-  if (!S.activeTimeline) S.activeTimeline = firstKey;
-  tl.innerHTML = [...byY.entries()].map(([y, ms]) => `
-    <button class="yr-btn ${S.activeTimeline.startsWith(y) ? "on" : ""}" data-act="tl-jump" data-tl="${esc(y)}">${esc(y)}</button>
-    ${[...ms].map((m) => `<button class="${S.activeTimeline === `${y}-${m}` ? "on" : ""}" data-act="tl-jump" data-tl="${esc(`${y}-${m}`)}">${esc(m)}</button>`).join("")}`).join("");
+  const firstKey = rows[0]?.year ? `${rows[0].year}-${rows[0].month}` : "";
+  if (!S.activeTimeline || !rows.some((r) => `${r.year}-${r.month}` === S.activeTimeline)) S.activeTimeline = firstKey;
+  tl.innerHTML = [...byY.entries()].map(([y, ms]) => `<div class="tl-year">
+    <button class="yr-btn" data-act="tl-jump" data-tl="${esc(y)}">${esc(y)}</button>
+    ${[...ms].map((m) => { const name = MONTHS[+m - 1]; return name ? `<button class="tl-month" data-act="tl-jump" data-tl="${esc(`${y}-${m}`)}" title="${name} ${esc(y)}" aria-label="${name} ${esc(y)}"><i></i><span>${name}</span></button>` : ""; }).join("")}</div>`).join("");
+  tlMarks(S.activeTimeline);
 
   if (!sc.dataset.tlBound) {
     sc.dataset.tlBound = 1;
@@ -360,10 +380,7 @@ function renderTimeline(rows) {
       if (!active && cards[0]) active = cards[0].dataset.month;
       if (!active || active === S.activeTimeline) return;
       S.activeTimeline = active;
-      rail.querySelectorAll("[data-tl]").forEach((b) => {
-        const k = b.dataset.tl;
-        b.classList.toggle("on", b.classList.contains("yr-btn") ? active.startsWith(k) : active === k);
-      });
+      tlMarks(active);
     }, { passive: true });
   }
 }
@@ -380,6 +397,7 @@ function renderSel() {
   $("#lib-scroll")?.classList.toggle("selecting", sel.size > 0);
   const foot = $("#lib-foot"); if (!foot) return;
   const k = sel.size, recs = S.init.recent.filter((r) => sel.has(r.path));
+  if (foot.classList.contains("bulk") !== k > 0) foot.animate({ opacity: [0, 1] }, { duration: 160, easing: EASE });
   foot.className = k ? "keys bulk" : "keys";
   if (k) {
     foot.innerHTML = `<b class="num" style="font-weight:600">${n(k)} ${plural(k, "vybraná akce", "vybrané akce", "vybraných akcí")}</b>
@@ -447,7 +465,7 @@ function cardTile(r) {
   const flag = r.state === "review" ? "Ke kontrole" : "";
   const stHtml = r.state === "review" ? `<span class="ev-status st-review"><span class="sdot"></span>${esc(r.status)}</span>`
     : r.state === "none" ? `<span class="ev-status st-none">○ ${esc(r.status)}</span>` : `<span class="ev-status st-ok">✓ ${esc(r.status)}</span>`;
-  return `<div class="ev ${r.state === "ok" ? "done" : ""}" data-month="${esc(`${r.year}-${r.monthShort}`)}">${pickHtml(r)}
+  return `<div class="ev ${r.state === "ok" ? "done" : ""}" data-month="${esc(`${r.year}-${r.month}`)}">${pickHtml(r)}
     <button class="mosaic" data-act="${r.culled ? "review" : "cull"}" data-path="${esc(r.path)}" data-cover="${esc(r.path)}"
       aria-label="${r.culled ? "Zkontrolovat" : "Roztřídit"}: ${esc(r.title)}">${coverImgs(r.path)}${flag ? `<span class="flag st-review" aria-hidden="true">${flag}</span>` : ""}<span class="next" aria-hidden="true">${next}</span></button>
     <div class="ev-meta">
@@ -460,7 +478,7 @@ function cardTile(r) {
 
 const covers = new Map();
 const coverWanted = new Set(); let coverLoading = 0, coverObs = null;
-const coverImgs = (path) => (covers.get(path) || []).map((src) => `<img alt="" src="${src}">`).join("");
+const coverImgs = (path, fresh) => (covers.get(path) || []).map((src) => `<img alt="" src="${src}"${fresh ? ' class="in"' : ""}>`).join("");
 
 function coverObserve() {
   coverObs?.disconnect(); coverWanted.clear();
@@ -482,7 +500,7 @@ async function coverPump() {
       const res = await Promise.all(ids.map((id) => window.pywebview.api.thumb(path, id, 480).catch(() => ({}))));
       covers.set(path, res.map((r) => r.src).filter(Boolean));
       const m = document.querySelector(`[data-cover="${CSS.escape(path)}"]`);
-      if (m) m.insertAdjacentHTML("afterbegin", coverImgs(path));
+      if (m) m.insertAdjacentHTML("afterbegin", coverImgs(path, true));
     })().finally(() => { coverLoading--; coverPump(); });
   }
 }
@@ -713,7 +731,7 @@ function renderImportSide() {
 }
 
 const dayCache = new Map();
-const dayImgs = (i) => (dayCache.get(i) || ["", "", ""]).map((src) => (src ? `<img alt="" src="${src}">` : "<i></i>")).join("");
+const dayImgs = (i, fresh) => (dayCache.get(i) || ["", "", ""]).map((src) => (src ? `<img alt="" src="${src}"${fresh ? ' class="in"' : ""}>` : "<i></i>")).join("");
 async function dayThumbs() {
   const sc = S.scan;
   for (let i = 0; i < sc.days.length; i++) {
@@ -721,7 +739,7 @@ async function dayThumbs() {
     const r = (await window.pywebview.api.day_thumbs(i).catch(() => null)) || [];
     if (S.scan !== sc) return;
     dayCache.set(i, r);
-    const box = document.querySelector(`[data-day="${i}"]`); if (box) box.innerHTML = dayImgs(i);
+    const box = document.querySelector(`[data-day="${i}"]`); if (box) box.innerHTML = dayImgs(i, true);
   }
 }
 
@@ -1267,7 +1285,7 @@ function rvInspector() {
   }).catch(() => {});
   if (keeper && !bigSrc(keeper)) window.pywebview.api.thumb(v.folder, keeper.id, 480).then((r) => {
     if (!r.src) return; thumbs.set(keeper.name, r.src);
-    const ph = box.querySelector(".pair .ph"); if (ph) ph.innerHTML = `<img alt="" src="${r.src}">`;
+    const ph = box.querySelector(".pair .ph"); if (ph) ph.innerHTML = `<img alt="" class="in" src="${r.src}">`;
   }).catch(() => {});
 }
 
@@ -1317,7 +1335,7 @@ async function pump() {
       const tile = document.querySelector(`#rv-grid .tile[data-id="${CSS.escape(id)}"] .ph`);
       if (r.src) {
         thumbs.set(id, r.src);
-        if (tile) tile.insertAdjacentHTML("afterbegin", `<img alt="" src="${r.src}">`);
+        if (tile) tile.insertAdjacentHTML("afterbegin", `<img alt="" class="in" src="${r.src}">`);
       } else if (tile) tile.innerHTML = '<span class="ph-err">Náhled nejde načíst</span>';
     }).catch(() => {}).finally(() => { loading--; pump(); });
   }
@@ -1582,7 +1600,14 @@ function rvKey(e) {
 // --- dialogy (vč. Dokončit kontrolu… a Klávesové zkratky ?) ---------------------------------
 
 function modal(html) {
-  $("#modal").innerHTML = html ? `<div class="backdrop" data-act="close-modal-bg">${html}</div>` : "";
+  const box = $("#modal"), old = box.querySelector(":scope > .backdrop");
+  if (html && old) { box.querySelector("#menu")?.remove(); old.innerHTML = html; } // dialog → dialog bez nového zatmavení
+  else if (html) box.innerHTML = `<div class="backdrop" data-act="close-modal-bg">${html}</div>`;
+  else {
+    // Zavřený dialog dobledne mimo #modal, takže aplikace ho hned bere jako zavřený.
+    if (old) { old.inert = true; document.body.append(old); old.animate({ opacity: [1, 0] }, { duration: 140, easing: EASE }).finished.then(() => old.remove()); }
+    box.innerHTML = "";
+  }
   $("#modal").querySelector("button.primary, button.danger-solid, button")?.focus();
 }
 function closeModal() {
@@ -1939,6 +1964,7 @@ const PANEL = {
   inspector: { w: 320, min: 260, max: 560, label: "panel fotky" },
   side: { w: 320, min: 270, max: 480, label: "postranní panel" },
   settings: { w: 228, min: 180, max: 320, left: true, label: "kategorie nastavení" },
+  timeline: { w: 120, min: 90, max: 220, label: "časovou osu" },
 };
 const PANELS = JSON.parse(localStorage.getItem("fotosort.panels") || "{}");
 const savePanels = () => localStorage.setItem("fotosort.panels", JSON.stringify(PANELS));
@@ -1979,8 +2005,8 @@ function panels() {
   }
 }
 function panelState(el) {
-  const closed = !!PANELS[el.dataset.panel]?.closed;
-  el.hidden = closed; el._handle.hidden = closed; el._rail.hidden = !closed;
+  const closed = !!PANELS[el.dataset.panel]?.closed, off = !!el.dataset.off;
+  el.hidden = off || closed; el._handle.hidden = off || closed; el._rail.hidden = off || !closed;
 }
 function panelFold(key) {
   const el = document.querySelector(`[data-panel="${key}"]`); if (!el) return;
@@ -2005,13 +2031,11 @@ async function act(name, el, e = {}) {
     case "lib-done-one": setDone([el.dataset.path], el.getAttribute("aria-pressed") !== "true"); break;
     case "lib-done-undo": $("#toast").hidden = true; if (S.lastDone) setDone(S.lastDone.paths, !S.lastDone.done); break;
     case "tl-jump": {
-      const k = el.dataset.tl;
+      const target = document.querySelector(`[data-month="${CSS.escape(el.dataset.tl)}"]`) || document.getElementById(`yr-${el.dataset.tl}`);
+      const k = el.classList.contains("yr-btn") ? el.nextElementSibling?.dataset.tl || el.dataset.tl : el.dataset.tl;
       S.activeTimeline = k;
-      const target = document.querySelector(`[data-month="${CSS.escape(k)}"]`) || document.getElementById(`yr-${k}`);
       target?.scrollIntoView({ behavior: "smooth", block: "start" });
-      $("#lib-timeline")?.querySelectorAll("[data-tl]").forEach((b) => {
-        b.classList.toggle("on", b.classList.contains("yr-btn") ? k.startsWith(b.dataset.tl) : k === b.dataset.tl);
-      });
+      tlMarks(k);
       break;
     }
     case "home": if (S.screen === "review" && isSim() && !S.rv.written) leaveSimilarDialog(); else goHome(); break;
@@ -2215,7 +2239,7 @@ document.addEventListener("keydown", (e) => {
     e.preventDefault(); $("#lib-search")?.focus(); return;
   }
   if (e.ctrlKey && (e.key === "[" || e.key === "]")) {
-    const el = [...document.querySelectorAll("[data-panel]")].find((x) => !!PANEL[x.dataset.panel].left === (e.key === "["));
+    const el = [...document.querySelectorAll("[data-panel]")].find((x) => !x.dataset.off && !!PANEL[x.dataset.panel].left === (e.key === "["));
     if (el) { e.preventDefault(); panelFold(el.dataset.panel); }
     return;
   }

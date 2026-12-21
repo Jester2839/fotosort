@@ -30,6 +30,7 @@
   --bad-soft: rgba(239, 125, 116, 0.12);
   --bad-line: #5a2f2c;
   --ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-move: cubic-bezier(0.77, 0, 0.175, 1);
   --track-off: #383838;
   --primary-bg: #ededed;
   --primary-fg: #121212;
@@ -447,20 +448,25 @@ body.resizing { cursor: col-resize !important; user-select: none !important; }
 .ev:hover .done-btn, .tr:hover .done-btn, .done-btn:focus-visible, .done-btn[aria-pressed="true"] { opacity: 1; }
 .done-btn[aria-pressed="true"] { color: var(--t3); }
 
-/* Pravý časový skok v Knihovně */
+/* Pravá časová osa v Knihovně: roky, měsíce jako tečky, aktuální měsíc celým názvem */
 .lib-timeline {
-  width: 48px; flex: none; display: flex; flex-direction: column; align-items: flex-end;
-  padding: 16px 10px 16px 0; gap: 2px; overflow-y: auto; user-select: none;
+  flex: none; display: flex; flex-direction: column; gap: 14px;
+  padding: 16px 8px 16px 14px; overflow-y: auto; user-select: none; background: var(--s1);
 }
+.tl-year { display: flex; flex-direction: column; align-items: flex-start; }
 .lib-timeline button {
-  border: 0; background: transparent; padding: 2px 6px; border-radius: 4px;
-  font-size: 11px; color: var(--t3); line-height: 1.4;
+  border: 0; background: transparent; border-radius: 4px; color: var(--t3);
+  display: flex; align-items: center; min-height: 18px; padding: 0 6px; max-width: 100%;
 }
-.lib-timeline button.yr-btn { font-weight: 600; color: var(--t2); margin-top: 4px; }
-.lib-timeline button.yr-btn:first-child { margin-top: 0; }
+.lib-timeline .yr-btn { font-size: 13px; font-weight: 600; color: var(--t2); min-height: 24px; margin-bottom: 2px; }
+.lib-timeline .yr-btn.on { color: var(--t1); }
+.lib-timeline .tl-month i { width: 5px; height: 5px; border-radius: 50%; background: currentColor; transition: transform 120ms; }
+.lib-timeline .tl-month span { display: none; font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lib-timeline .tl-month.on { color: var(--t1); background: var(--s3); min-height: 22px; margin: 2px 0; }
+.lib-timeline .tl-month.on i { display: none; }
+.lib-timeline .tl-month.on span { display: block; font-weight: 600; }
 .lib-timeline button:hover { color: var(--t1); }
-.lib-timeline button.on { background: var(--s3); color: var(--t1); font-weight: 600; }
-.lib-timeline button.yr-btn.on { background: transparent; color: var(--t1); }
+.lib-timeline .tl-month:hover i { transform: scale(1.5); }
 
 /* Knihovna: seznam (tabulka) */
 .table { border: 1px solid var(--line); border-radius: 8px; overflow: hidden; background: var(--bg); }
@@ -765,6 +771,26 @@ ol.howto { margin: 0; padding-left: 18px; display: flex; flex-direction: column;
 .set-item .si-title { font-size: 13.5px; font-weight: 500; }
 .set-item .si-sub { font-size: 12.5px; color: var(--t3); margin-top: 2px; }
 
+/* --- Pohyb: přechody obrazovek, vstup dialogů/menu/toastu, dobíhající náhledy -------------- */
+.job, .status-chip, .lib-timeline button, .menu button, .mrow .mname, .pair, .choice, .set-nav button, .tr {
+  transition: background-color 120ms ease, color 120ms ease, border-color 120ms ease;
+}
+@keyframes fade-in { from { opacity: 0; } }
+img.in { animation: fade-in 220ms var(--ease); }
+.backdrop { transition: opacity 180ms var(--ease); }
+.backdrop > .dialog { transition: opacity 200ms var(--ease), transform 200ms var(--ease); }
+@starting-style {
+  .backdrop { opacity: 0; }
+  .backdrop > .dialog { opacity: 0; transform: scale(0.96); }
+}
+.menu { transform-origin: top right; transition: opacity 150ms var(--ease), transform 150ms var(--ease); }
+@starting-style { .menu { opacity: 0; transform: scale(0.97) translateY(-4px); } }
+.toast {
+  transition: opacity 200ms var(--ease), translate 200ms var(--ease), display 200ms allow-discrete, overlay 200ms allow-discrete;
+}
+.toast[hidden] { display: none; opacity: 0; translate: 0 10px; }
+@starting-style { .toast:not([hidden]) { opacity: 0; translate: 0 10px; } }
+
 /* --- Dialogy a toast ---------------------------------------------------------------------- */
 .backdrop {
   position: fixed; inset: 0; background: rgba(0, 0, 0, 0.65);
@@ -797,11 +823,14 @@ ol.howto { margin: 0; padding-left: 18px; display: flex; flex-direction: column;
 
 @media (prefers-reduced-motion: reduce) {
   .spinner, .steps li.now .s, .skel-box, .skel-line, .track.indet > span { animation: none; }
+  .backdrop > .dialog, .menu { transform: none !important; }
+  .toast[hidden] { translate: none; }
+  @starting-style { .toast:not([hidden]) { translate: none; } }
   .btn, .track > span, .tile, .mosaic img, .mosaic .next, input.switch::after { transition: none; }
 }
 @media (max-width: 980px) {
   .tr { grid-template-columns: 24px minmax(0, 1fr) 115px 150px 150px 135px; gap: 10px; }
   .imp-card-head { grid-template-columns: 1fr; }
   .sc-grid { grid-template-columns: 1fr; }
-  .lib-timeline { display: none; }
+  .lib-timeline, .panel-handle:has(+ .lib-timeline), .lib-timeline + .panel-rail { display: none; }
 }
