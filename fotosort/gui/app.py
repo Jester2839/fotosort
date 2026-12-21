@@ -55,6 +55,7 @@ class Api:
             "ai": importlib.util.find_spec("torch") is not None
                   and importlib.util.find_spec("open_clip") is not None,
             "lightroom": C.LIGHTROOM_EXE.exists(),
+            "lightroom_path": str(C.LIGHTROOM_EXE),
             "catalog": self._catalog(),
             "strictness": C.DEFAULT_STRICTNESS,
             "model": train.model_info(),
@@ -181,7 +182,14 @@ class Api:
             "videos": sum(s.is_video for s in new),
             "old": len(old),
             "guessed": sum(s.time_from == "mtime" for s in new),
-            "days": [{"label": _day(d.day), "count": d.count} for d in days],
+            "days": [
+                {
+                    "label": _day(d.day),
+                    "count": d.count,
+                    "gap_after": max(0, (days[i + 1].day - d.day).days - 1) if i + 1 < len(days) else 0,
+                }
+                for i, d in enumerate(days)
+            ],
             "cuts": sorted(suggest_cuts(days, C.DEFAULT_GAP_DAYS)),
             "gap": C.DEFAULT_GAP_DAYS,
         }
@@ -566,7 +574,7 @@ def run(root: Path | None) -> int:
     saved = prefs.load()
     api = Api(root or saved["root"] or C.LIBRARY_ROOT, saved["by_year"])
     window = webview.create_window("Fotosort", url=str(WEB / "index.html"), js_api=api,
-                                   width=1280, height=860, min_size=(900, 640), background_color="#161616")
+                                   width=1280, height=860, min_size=(900, 640), background_color="#121212")
     api._window = window
     webview.start(icon=str(Path(__file__).parent / "fotosort.ico"))  # ve Windows od pywebview 6.2
     return 0
