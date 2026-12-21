@@ -319,7 +319,7 @@ function renderRows() {
     const cnt = (k) => `${n(k)} ${plural(k, "akce", "akce", "akcí")}`;
     const groups = S.libSort === "edit" ? [["", rows]] : [...Map.groupBy(rows, (r) => r.year)];
     const grid = (list) => S.libGroup === "month"
-      ? [...Map.groupBy(list, (r) => r.month)].map(([m, ms]) => `<h3 class="month">${MONTHS[+m - 1] || "Bez data"} <span>· ${cnt(ms.length)}</span></h3><div class="ev-grid">${ms.map(cardTile).join("")}</div>`).join("")
+      ? [...Map.groupBy(list, (r) => r.month)].map(([m, ms]) => `<h3 class="month" data-month-h="${esc(`${list[0].year}-${m}`)}">${MONTHS[+m - 1] || "Bez data"} <span>· ${cnt(ms.length)}</span></h3><div class="ev-grid">${ms.map(cardTile).join("")}</div>`).join("")
       : `<div class="ev-grid">${list.map(cardTile).join("")}</div>`;
     box.innerHTML = `${groups.map(([y, list]) => y
       ? `<section class="yr" id="yr-${esc(y)}"><h2 class="year">${esc(y)} <span>· ${cnt(list.length)}</span></h2>${grid(list)}</section>`
@@ -357,6 +357,7 @@ const tlMarks = (k) => $("#lib-timeline")?.querySelectorAll("[data-tl]").forEach
   b.classList.toggle("on", b.classList.contains("yr-btn") ? k.startsWith(`${b.dataset.tl}-`) || k === b.dataset.tl : k === b.dataset.tl);
 });
 
+let tlLock = 0;
 function renderTimeline(rows) {
   const tl = $("#lib-timeline"), sc = $("#lib-scroll");
   if (!tl || !sc) return;
@@ -382,7 +383,7 @@ function renderTimeline(rows) {
     sc.dataset.tlBound = 1;
     sc.addEventListener("scroll", () => {
       const rail = $("#lib-timeline");
-      if (!rail || rail.hidden) return;
+      if (!rail || rail.hidden || Date.now() < tlLock) return; // po kliknutí na osu nech vybraný měsíc, dokud dojíždí scroll
       const topY = sc.getBoundingClientRect().top + 90;
       const cards = sc.querySelectorAll("[data-month]");
       let active = "";
@@ -2046,11 +2047,18 @@ async function act(name, el, e = {}) {
     case "lib-done-one": setDone([el.dataset.path], el.getAttribute("aria-pressed") !== "true"); break;
     case "lib-done-undo": $("#toast").hidden = true; if (S.lastDone) setDone(S.lastDone.paths, !S.lastDone.done); break;
     case "tl-jump": {
-      const target = document.querySelector(`[data-month="${CSS.escape(el.dataset.tl)}"]`) || document.getElementById(`yr-${el.dataset.tl}`);
+      const key = CSS.escape(el.dataset.tl);
+      const target = document.querySelector(`[data-month-h="${key}"], [data-month="${key}"]`) || document.getElementById(`yr-${el.dataset.tl}`);
       const k = el.classList.contains("yr-btn") ? el.nextElementSibling?.dataset.tl || el.dataset.tl : el.dataset.tl;
       S.activeTimeline = k;
-      target?.scrollIntoView({ behavior: "smooth", block: "start" });
+      tlLock = Date.now() + 900;
+      target?.scrollIntoView({ behavior: REDUCE.matches ? "auto" : "smooth", block: "start" });
       tlMarks(k);
+      // Krátce zvýraznit akce z vybraného měsíce (u roku všechny akce roku), ať je hned vidět, kde začíná.
+      document.querySelectorAll(".ev.flash").forEach((x) => x.classList.remove("flash"));
+      const hit = document.querySelectorAll(el.classList.contains("yr-btn") ? `#yr-${CSS.escape(el.dataset.tl)} .ev` : `.ev[data-month="${key}"]`);
+      requestAnimationFrame(() => hit.forEach((x) => x.classList.add("flash")));
+      setTimeout(() => hit.forEach((x) => x.classList.remove("flash")), 1600);
       break;
     }
     case "home": if (S.screen === "review" && isSim() && !S.rv.written) leaveSimilarDialog(); else goHome(); break;

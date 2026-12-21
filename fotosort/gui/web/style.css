@@ -409,8 +409,16 @@ body.resizing { cursor: col-resize !important; user-select: none !important; }
 .yr .month { display: flex; align-items: baseline; gap: 6px; margin: 0 0 10px; font-size: 13px; font-weight: 600; color: var(--t2); }
 .yr .month span { font-size: 12px; font-weight: 400; color: var(--t3); }
 .yr .ev-grid + .month { margin-top: 24px; }
+/* Skok z časové osy: cíl zůstane pod horním okrajem a akce měsíce krátce prosvětlí (bez barvy, kvůli fotkám) */
+.yr, .yr .month, .ev { scroll-margin-top: 16px; }
+.ev::before {
+  content: ""; position: absolute; inset: -6px; z-index: -1; border-radius: 10px;
+  background: var(--s3); opacity: 0; pointer-events: none;
+}
+.ev.flash::before { animation: ev-flash 1500ms var(--ease); }
+@keyframes ev-flash { 0% { opacity: 0; } 15%, 45% { opacity: 1; } 100% { opacity: 0; } }
 
-.ev-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(var(--card, 235px), 100%), 1fr)); gap: 24px 16px; }
+.ev-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(var(--card, 235px), 100%), 1fr)); gap: 24px 16px; isolation: isolate; }
 .ev { position: relative; display: flex; flex-direction: column; gap: 8px; min-width: 0; }
 .mosaic {
   position: relative; aspect-ratio: 3 / 2; display: grid;
