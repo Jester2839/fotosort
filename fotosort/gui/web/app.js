@@ -195,7 +195,7 @@ function topbar() {
     <nav class="modules" aria-label="Moduly">${tab("library", "Knihovna")}${tab("import", "Import", badge)}${tab("models", "Modely")}</nav>
     <span class="grow"></span>${job}
     ${S.update?.available ? '<button class="btn sm" data-act="mod" data-mod="library">Nová verze</button>' : ""}
-    <button class="status-chip" data-act="settings-ai" title="${ai ? `Lokální AI připravena${dev === "gpu" ? ` · ${S.aiInfo.name}` : dev === "cpu" ? " · poběží na procesoru" : ""}` : "AI není nainstalovaná – jen technická kontrola"}">
+    <button class="status-chip" data-act="settings-ai" title="${ai ? `Lokální AI připravena${dev === "gpu" ? ` · ${S.aiInfo.name}` : dev === "cpu" ? (S.aiInfo.problem ? " · běží na procesoru, i když máš NVIDIA: viz Nastavení → AI a výkon" : " · bez NVIDIA karty poběží pomaleji") : ""}` : "AI není nainstalovaná – jen technická kontrola"}">
       <span class="dot ${ai ? "" : "off"}"></span><span>${ai ? `AI${dev ? ` · ${dev.toUpperCase()}` : ""}` : "Bez AI"}</span></button>
     <button class="icon-btn" data-act="settings" aria-label="Nastavení" title="Nastavení" ${S.screen === "settings" ? 'aria-current="page"' : ""}>${ICON.gear}</button>`;
 }
@@ -504,11 +504,36 @@ function updateHtml() {
   if (!u || !u.available) return "";
   const list = (u.changes || []).map((c) => `<li>${esc(c)}</li>`).join("");
   return `<div class="notice" role="status"><div class="t"><b>Je k dispozici nová verze Fotosortu</b>
-      <span>${n(u.available)} ${plural(u.available, "změna", "změny", "změn")}. Stáhne se z GitHubu a appka se sama restartuje.</span>
+      <span>${u.version ? `Verze ${esc(u.version)} (máš ${esc(S.init.version)})` : `${n(u.available)} ${plural(u.available, "změna", "změny", "změn")}`}. Stáhne se z GitHubu a appka se sama restartuje.</span>
       ${list ? `<ul>${list}</ul>` : ""}
       ${u.blocked ? `<span class="st-warn">${esc(u.blocked)}</span>` : ""}</div>
     <button class="btn primary" data-act="update" ${u.blocked || S.updating ? "disabled" : ""}>${S.updating ? "Aktualizuji…" : "Aktualizovat a restartovat"}</button></div>`;
 }
+
+// Kontrola na pozadí: start nečeká (git fetch / GitHub API trvá), chyba sítě se ukáže jen v Nastavení.
+async function checkUpdate() {
+  S.update = { checking: true }; refreshUpdate();
+  S.update = await window.pywebview.api.check_update()
+    .catch((e) => ({ available: 0, reason: `Aktualizace nejde zkontrolovat: ${e.message || e}` }));
+  refreshUpdate();
+}
+
+function refreshUpdate() { if (S.screen === "library" || S.screen === "settings") render(); else topbar(); }
+
+function uninstallDialog() {
+  modal(`<div class="dialog" role="alertdialog" aria-modal="true" aria-labelledby="dlg-t" aria-describedby="dlg-d">
+    <h2 id="dlg-t">Odinstalovat Fotosort?</h2>
+    <p id="dlg-d">Aplikace se zavře a odinstaluje. Knihovna fotek ani fotky v ní se nezmění.</p>
+    ${toggle('id="un-data"', false, "", "Smazat i nastavení a AI modely", `Včetně tvých natrénovaných modelů (${esc(S.init.dataDir)}). Když je necháš, nová instalace je převezme.`)}
+    <div class="dlg-foot"><button class="btn ghost" data-act="close-modal">Nechat</button>
+      <button class="btn danger-solid" data-act="do-uninstall">Odinstalovat</button></div></div>`);
+}
+
+// Přepínač s popiskem: na klik reaguje jen pilulka, popisek je obyčejný text (aria-labelledby).
+let swN = 0;
+const toggle = (attrs, on, dis, title, sub) => { const id = `sw${++swN}`;
+  return `<div class="sw-row"><span id="${id}"><span class="sw-title">${title}</span>${sub ? `<span class="sw-sub">${sub}</span>` : ""}</span>
+    <input type="checkbox" class="switch" role="switch" aria-labelledby="${id}" ${attrs} ${on ? "checked" : ""} ${dis || ""}></div>`; };
 
 let menuFrom = null;
 function openMenu(btn) {
@@ -671,9 +696,7 @@ function renderImportSide() {
     </section>
     <section class="stack" style="gap:14px;padding-top:16px;border-top:1px solid var(--line)">
       <span class="hint">Třídění</span>
-      <label class="sw-row"><span><span class="sw-title">Roztřídit hned po importu</span>
-        <span class="sw-sub">Jinak jen zkopíruju a třídit můžeš později.</span></span>
-        <input type="checkbox" class="switch" role="switch" data-opt="sort" ${sortOn ? "checked" : ""}></label>
+      ${toggle('data-opt="sort"', sortOn, "", "Roztřídit hned po importu", "Jinak jen zkopíruju a třídit můžeš později.")}
       <div class="imp-sort-opts ${sortOn ? "" : "dim"}">${optsHtml()}</div>
     </section>
     <span class="grow"></span>
@@ -706,10 +729,11 @@ let previewTimer;
 function refreshPreview(delay = 0) {
   clearTimeout(previewTimer);
   previewTimer = setTimeout(async () => {
-    const r = await call("preview", [...S.cuts], S.names.map((x) => x || ""));
+    const r = await call("preview", [...S.cuts], Array.from(S.names, (x) => x || ""));
     if (r) { S.preview = r; renderImportSide(); }
   }, delay);
 }
+
 
 function optsHtml() {
   const o = S.opts, dis = S.init.ai ? "" : "disabled", models = S.init.models || [];
@@ -717,12 +741,8 @@ function optsHtml() {
       <select data-model-select ${dis}><option value="">LAION · obecný model</option>
         ${models.map((x) => `<option value="${esc(x.id)}" ${x.active ? "selected" : ""}>${esc(x.name)}${x.auc != null ? ` · AUC ${dec(x.auc)}` : ""}</option>`).join("")}</select></label>` : "";
   return `${select}
-    <label class="sw-row"><span><span class="sw-title">AI hodnocení a zavřené oči</span>
-      <span class="sw-sub">${S.init.ai ? "Bez něj jen ostrost, série a expozice." : "Není nainstalované – proběhne jen technická kontrola."}</span></span>
-      <input type="checkbox" class="switch" role="switch" data-opt="ai" ${o.ai && S.init.ai ? "checked" : ""} ${dis}></label>
-    <label class="sw-row"><span><span class="sw-title">Klíčová slova podle obsahu</span>
-      <span class="sw-sub">Lidé, krajina, zvířata… do XMP.</span></span>
-      <input type="checkbox" class="switch" role="switch" data-opt="categories" ${o.categories ? "checked" : ""} ${dis}></label>
+    ${toggle('data-opt="ai"', o.ai && S.init.ai, dis, "AI hodnocení a zavřené oči", S.init.ai ? "Bez něj jen ostrost, série a expozice." : "Není nainstalované – proběhne jen technická kontrola.")}
+    ${toggle('data-opt="categories"', o.categories, dis, "Klíčová slova podle obsahu", "Lidé, krajina, zvířata… do XMP.")}
     <div class="field">Přísnost
       <div class="tabs" role="radiogroup" aria-label="Přísnost" style="display:flex">${[1, 2, 3].map((v) =>
         `<button role="radio" style="flex:1;justify-content:center" aria-checked="${o.strictness === v}" aria-selected="${o.strictness === v}" data-act="strict" data-v="${v}" ${dis}>${STRICT[v][0]}</button>`).join("")}</div>
@@ -782,8 +802,7 @@ function trainForm(on) {
   if (!S.train) S.train = { crit: { ...S.init.criteria, ...(S.init.models?.[0]?.criteria || {}) }, name: "" };
   const c = S.train.crit, years = S.init.years || [], dis = on ? "" : "disabled";
   const [from, to] = c.years || [years[0], years[years.length - 1]];
-  const sw = (k, label, hint) => `<label class="sw-row"><span><span class="sw-title">${label}</span>${hint ? `<span class="sw-sub">${hint}</span>` : ""}</span>
-    <input type="checkbox" class="switch" role="switch" data-crit="${k}" ${c[k] ? "checked" : ""} ${dis}></label>`;
+  const sw = (k, label, hint) => toggle(`data-crit="${k}"`, c[k], dis, label, hint);
   const yearSel = (k, val) => `<select data-crit="${k}" ${dis} aria-label="${k === "from" ? "Od roku" : "Do roku"}" style="flex:1">
     ${years.map((y) => `<option ${y === val ? "selected" : ""}>${y}</option>`).join("")}</select>`;
   return `<div class="stack" style="gap:16px">
@@ -798,7 +817,7 @@ function trainForm(on) {
             <option value="4" ${c.min_rating === 4 ? "selected" : ""}>aspoň 4 ★</option>
             <option value="5" ${c.min_rating !== 4 ? "selected" : ""}>5 ★</option></select></span>
           <span class="sw-sub">Z katalogu Lightroomu.</span></span>
-        <input type="checkbox" class="switch" role="switch" data-crit="stars" ${c.min_rating ? "checked" : ""} ${dis}>
+        <input type="checkbox" class="switch" role="switch" aria-label="Hodnocení" data-crit="stars" ${c.min_rating ? "checked" : ""} ${dis}>
       </div>
       ${sw("flag", "Vlajka „vybráno“", "Z katalogu Lightroomu.")}
       ${sw("restored", "Vrácená při kontrole", "AI ji vyřadila a tys ji vrátil.")}
@@ -925,7 +944,7 @@ function renderDone() {
           <li>Filtr podle hvězdiček: ★★★ = výběr, ★ = nejisté</li>
           <li>Klíčová slova Fotosort › … se hodí do chytrých kolekcí</li>
         </ol>
-        ${S.init.lightroom ? "" : '<span class="hint">Lightroom jsem nenašel (cesta je v config.py).</span>'}
+        ${S.init.lightroom ? "" : '<span class="hint">Lightroom Classic jsem nenašel ve výchozí složce instalace.</span>'}
       </aside>
     </div></div>`;
 }
@@ -1684,7 +1703,7 @@ function undoDialog(folder) {
 function settingsBack() { const b = S.back || "library"; S.back = null; b === "library" ? goHome() : go(b); }
 
 async function loadAiInfo() {
-  if (!S.init.ai || S.aiInfo) return;
+  if (S.aiInfo) return;
   S.aiInfo = await window.pywebview.api.ai_info().catch(() => null);
   if (S.screen !== "setup") topbar(); else if (S.setup.step === 2) render();
   if (S.screen === "settings" && S.settingsNav === "ai") render();
@@ -1694,7 +1713,7 @@ async function startSetup() {
   S.lib = await call("library_info");
   S.setup = {
     step: 0, byYear: S.lib?.by_year ?? S.init.settings.by_year, dl: false,
-    comps: Object.fromEntries(S.init.components.map((c) => [c.id, c.installed])),
+    comps: Object.fromEntries(S.init.components.map((c) => [c.id, true])),
   };
   go("setup"); loadAiInfo();
 }
@@ -1716,7 +1735,9 @@ async function pollDownload() {
   clearTimeout(dlTimer);
   const d = await window.pywebview.api.download_state().catch(() => null); if (!d) return;
   S.dl = d; S.init.components = d.components;
-  if (d.error) toast(`Stažení se nepovedlo: ${d.error}. Modely se stáhnou při prvním třídění.`);
+  const ai = d.components.find((c) => c.id === "aesthetic")?.installed;  // knihovny se právě doinstalovaly
+  if (ai && !S.init.ai) { S.init.ai = true; S.opts.ai = true; S.aiInfo = null; loadAiInfo(); }
+  if (d.error) toast(`Stažení se nepovedlo: ${d.error}. ${S.init.ai ? "Modely se stáhnou při prvním třídění." : "Zkus to znovu v Nastavení."}`);
   if (S.screen === "settings" || S.screen === "setup") { const box = $("#comps"); if (box) box.outerHTML = compsHtml(); }
   if (d.running) dlTimer = setTimeout(pollDownload, 800);
 }
@@ -1744,12 +1765,24 @@ function namingHtml(byYear) {
     <pre class="tree">${esc(tree)}</pre>`;
 }
 
+// Katalog Lightroomu (nepovinný): odtud se berou 5 ★ a vlajky pro trénink.
+function catalogItem() {
+  const c = S.init.catalog;
+  const status = c.exists ? "Odtud beru 5 ★ a vlajky pro trénink osobního modelu. Katalog jen čtu, nic v něm neměním."
+    : c.custom ? "Vybraný katalog teď nevidím (odpojený disk?). Trénink pak bere hvězdičky jen z XMP."
+    : "Ve výchozím umístění katalog není. Když Lightroom používáš, vyber jeho .lrcat, jinak to nech být.";
+  return `<div class="set-item"><div style="min-width:0"><div class="si-title">Katalog Lightroomu <span class="hint">(nepovinné)</span></div>
+      <div class="si-sub" style="overflow-wrap:anywhere">${esc(c.path)}</div><div class="si-sub">${status}</div></div>
+    <button class="btn" data-act="catalog">Vybrat…</button></div>`;
+}
+
 function compsHtml() {
   const st = S.screen === "setup" ? S.setup : null, dl = S.dl || {};
   const rows = S.init.components.map((c) => {
     const on = st ? !!st.comps[c.id] : true;
-    const state = c.ready ? "Staženo" : !c.installed ? "Chybí knihovny" : dl.running && dl.current === c.id ? "Stahuji…" : c.size;
     const busy = dl.running && dl.current === c.id;
+    // Bez knihoven (instalačka je bez nich) se stáhnou spolu s modelem: velikost je součet.
+    const state = c.ready ? "Staženo" : busy ? (c.installed ? "Stahuji…" : "Instaluji…") : c.installed ? c.size : `${c.libs_size} + ${c.size}`;
     return `<div class="comp-row">
       <div class="stack" style="gap:6px;flex:1;min-width:0">
         <div><b style="font-weight:600">${esc(c.name)}</b><small>${esc(c.desc)}</small></div>
@@ -1757,13 +1790,14 @@ function compsHtml() {
       </div>
       <div class="row nowrap" style="gap:14px">
         <span class="num ${c.ready ? "st-good" : "hint"}" style="font-size:12.5px">${state}</span>
-        ${st && c.installed && !c.ready ? `<input type="checkbox" class="switch" role="switch" data-act="comp" data-id="${c.id}" ${on ? "checked" : ""}>` : ""}
+        ${st && !c.ready ? `<input type="checkbox" class="switch" role="switch" aria-label="${esc(c.name)}" data-act="comp" data-id="${c.id}" ${on ? "checked" : ""}>` : ""}
       </div>
     </div>`;
   }).join("");
-  const missing = S.init.components.filter((c) => c.installed && !c.ready);
+  const missing = S.init.components.filter((c) => !c.ready);
   const note = dl.running ? "Stahuji na pozadí · aplikaci můžeš mezitím používat."
-    : !S.init.ai ? "AI knihovny (torch, open_clip) nejsou nainstalované."
+    : dl.error ? `Stažení se nepovedlo (${esc(dl.error)}). Zkus to znovu, třeba až budeš online.`
+    : !S.init.ai ? "AI knihovny se stáhnou jednou spolu s modely. Bez nich pojede třídění jen s technickou kontrolou."
     : missing.length ? "Modely se stáhnou jednou. Když je nestáhneš teď, stáhnou se při prvním třídění." : "Všechno je stažené a připravené.";
   return `<div id="comps" class="stack" style="gap:12px">
     <div class="comp-card">${rows}</div>
@@ -1771,12 +1805,22 @@ function compsHtml() {
       ${S.screen === "settings" && missing.length && !dl.running ? '<button class="btn sm" data-act="download">Stáhnout teď</button>' : ""}</div></div>`;
 }
 
+// Proč AI neběží na kartě NVIDIA, kterou počítač má.
+const GPU_PROBLEM = {
+  cpu_torch: "Je nainstalovaná AI pro procesor. Přeinstaluj ji pro grafickou kartu.",
+  driver: "AI pro grafiku je nainstalovaná, ale ovladač karty ji nepustí. Aktualizuj ovladač NVIDIA (nvidia.com/drivers) a restartuj počítač.",
+  old_driver: "Ovladač karty je moc starý nebo nejde přečíst. Aktualizuj ovladač NVIDIA (nvidia.com/drivers) a restartuj počítač.",
+};
+
 function aiDevice() {
-  const a = S.aiInfo;
-  if (!S.init.ai) return "";
-  return `<div class="infobox"><span class="dot ${a?.device === "gpu" ? "" : "off"}"></span><span style="flex:1">${!a ? '<span class="hint">Zjišťuji grafickou kartu…</span>'
+  const a = S.aiInfo, why = GPU_PROBLEM[a?.problem];
+  const label = !a ? '<span class="hint">Zjišťuji grafickou kartu…</span>'
     : a.device === "gpu" ? `Našel jsem kartu <b>${esc(a.name)}</b>, AI poběží rychle.`
-    : "Bez NVIDIA karty · AI poběží na procesoru pomaleji."}</span>
+    : why ? `<b>${esc(a.name)}</b> · AI teď běží na procesoru. ${why}`
+    : "Bez NVIDIA karty · AI poběží na procesoru pomaleji.";
+  const fix = a?.problem === "cpu_torch" && S.screen === "settings"
+    ? `<button class="btn sm" data-act="reinstall-gpu" ${S.dl?.running ? "disabled" : ""} title="Stáhne ~2,5 GB, Fotosort se zavře a po instalaci znovu otevře">Přeinstalovat AI pro GPU</button>` : "";
+  return `<div class="infobox"><span class="dot ${a?.device === "gpu" ? "" : "off"}"></span><span style="flex:1">${label}</span>${fix}
     ${a?.device ? `<span class="num ${a.device === "gpu" ? "st-good" : "hint"}" style="font-size:12px;font-weight:600">${a.device.toUpperCase()}</span>` : ""}</div>`;
 }
 
@@ -1790,22 +1834,23 @@ function renderSetup() {
     () => `${head("Kde máš fotky", "Fotosort pracuje se složkami přímo u tebe na disku. Fotky nikam nenahrává a nic nemaže bez tvého potvrzení.")}
       <div class="row nowrap" style="gap:8px"><span class="input-box" style="flex:1">${esc(S.init.root)}</span>
         <button class="btn" style="height:36px" data-act="root">Vybrat…</button></div>
-      ${libStatus(S.lib)}`,
+      ${libStatus(S.lib)}
+      <div class="set-list">${catalogItem()}</div>`,
     () => `${head("Pojmenování akcí", "Každé focení dostane vlastní složku s datem na začátku, aby se v knihovně správně řadily.")}${namingHtml(st.byYear)}`,
     () => `${head("AI modely", "Stáhnou se jednou a pak všechno běží lokálně na tvém PC. Bez nich pozná jen ostrost, série a expozici.")}${aiDevice()}${compsHtml()}`,
     () => `${head("Hotovo", "Vlož SD kartu a import se nabídne sám. Nebo rovnou otevři libovolnou akci z knihovny.")}
       <dl class="kv" style="padding:14px 16px;border-radius:8px;background:var(--s1);border:1px solid var(--line);grid-template-columns:120px 1fr">
         <dt>Knihovna</dt><dd>${esc(S.init.root)}${S.lib?.events ? ` · ${n(S.lib.events)} ${plural(S.lib.events, "akce", "akce", "akcí")}` : ""}</dd>
         <dt>Pojmenování</dt><dd>${st.byYear ? "Rok\\RRMMDD_Název" : "RRMMDD_Název"}</dd>
-        <dt>AI</dt><dd>${!S.init.ai ? "Jen technická kontrola" : S.dl?.running ? "Modely se stahují na pozadí" : `Připraveno (${S.aiInfo?.device === "gpu" ? "GPU" : "CPU"})`}</dd></dl>`,
+        <dt>AI</dt><dd>${S.dl?.running ? "Stahuje se na pozadí" : !S.init.ai ? "Jen technická kontrola" : `Připraveno (${S.aiInfo?.device === "gpu" ? "GPU" : "CPU"})`}</dd></dl>`,
   ][step]();
-  const primary = ["Pokračovat", "Pokračovat", st.dl || !S.init.components.some((c) => c.installed && !c.ready && st.comps[c.id]) ? "Pokračovat" : "Stáhnout a pokračovat", "Otevřít knihovnu"][step];
+  const primary = ["Pokračovat", "Pokračovat", st.dl || !S.init.components.some((c) => !c.ready && st.comps[c.id]) ? "Pokračovat" : "Stáhnout a pokračovat", "Otevřít knihovnu"][step];
   $("#screen").innerHTML = `<div class="page-shell"><main class="scroll-main"><div class="setup-col">
     <ol class="wsteps" aria-label="Kroky">${steps}</ol>
     <section class="stack" style="gap:18px">${body}</section>
     <footer class="setup-foot">
       ${step ? `<button class="btn ghost big" data-act="setup-step" data-step="${step - 1}">Zpět</button>` : ""}<span class="grow"></span>
-      ${step === 2 && S.init.ai && !st.dl ? '<button class="btn ghost big" data-act="setup-next" data-skip="1">Stáhnu později</button>' : ""}
+      ${step === 2 && S.init.components.some((c) => !c.ready) && !st.dl ? '<button class="btn ghost big" data-act="setup-next" data-skip="1">Stáhnu později</button>' : ""}
       <button class="btn primary big" data-act="setup-next">${primary}</button></footer></div></main></div>`;
 }
 
@@ -1826,17 +1871,16 @@ function renderSettings() {
       <div class="set-list">
         <div class="set-item"><div><div class="si-title">Složka knihovny</div><div class="si-sub">${esc(S.init.root)}${S.lib?.events ? ` · ${n(S.lib.events)} ${plural(S.lib.events, "akce", "akce", "akcí")}` : ""}</div></div>
           <button class="btn" data-act="root">Změnit…</button></div>
-        <label class="set-item" style="cursor:pointer"><div><div class="si-title">Akce ve složkách po letech</div>
+        <div class="set-item"><div id="by-year-l"><div class="si-title">Akce ve složkách po letech</div>
           <div class="si-sub">${esc(S.init.root)}\\2026\\260812_Norsko místo ${esc(S.init.root)}\\260812_Norsko</div></div>
-          <input type="checkbox" class="switch" role="switch" data-act="naming-sw" ${S.init.settings.by_year ? "checked" : ""}></label>
+          <input type="checkbox" class="switch" role="switch" aria-labelledby="by-year-l" data-act="naming-sw" ${S.init.settings.by_year ? "checked" : ""}></div>
       </div>${libStatus(S.lib)}`,
     naming: () => `<div class="set-head">${ICON.tag}<h2>Pojmenování</h2></div>${namingHtml(S.init.settings.by_year)}`,
     lightroom: () => `<div class="set-head">${ICON.sliders}<h2>Lightroom Classic</h2></div>
       <div class="set-list">
-        <div class="set-item"><div style="min-width:0"><div class="si-title">Aplikace Lightroom Classic</div><div class="si-sub" style="overflow-wrap:anywhere">${esc(S.init.lightroom_path || "Cesta je v config.py")}</div></div>
+        <div class="set-item"><div style="min-width:0"><div class="si-title">Aplikace Lightroom Classic</div><div class="si-sub" style="overflow-wrap:anywhere">${esc(S.init.lightroom_path)}</div></div>
           <span class="row nowrap ${S.init.lightroom ? "st-good" : "hint"}" style="gap:6px;font-size:12.5px"><span class="dot ${S.init.lightroom ? "" : "off"}"></span>${S.init.lightroom ? "Nalezen" : "Nenalezen"}</span></div>
-        <div class="set-item"><div style="min-width:0"><div class="si-title">Katalog Lightroomu</div><div class="si-sub" style="overflow-wrap:anywhere">${esc(S.init.catalog_path || "5 ★ a vlajky se čtou z kopie katalogu.")}</div></div>
-          <span class="row nowrap ${S.init.catalog ? "st-good" : "hint"}" style="gap:6px;font-size:12.5px"><span class="dot ${S.init.catalog ? "" : "off"}"></span>${S.init.catalog ? "Nalezen" : "Nenalezen"}</span></div>
+        ${catalogItem()}
       </div>`,
     ai: () => `<div class="set-head">${ICON.chip}<h2>AI a výkon</h2></div>${aiDevice()}${compsHtml()}`,
     appearance: () => `<div class="set-head">${ICON.sun}<h2>Vzhled</h2></div>
@@ -1849,9 +1893,12 @@ function renderSettings() {
       </div>`,
     updates: () => `<div class="set-head">${ICON.refresh}<h2>Aktualizace</h2></div>
       <div class="set-list">
-        <div class="set-item"><div><div class="si-title">Kontrola nové verze</div><div class="si-sub">${S.update?.available ? `Je dostupná nová verze (${n(S.update.available)} změn).` : "Máš aktuální verzi Fotosortu."}</div></div>
+        <div class="set-item"><div><div class="si-title">Fotosort ${esc(S.init.version || "")}</div><div class="si-sub">${S.update?.checking ? "Hledám novou verzi…"
+          : S.update?.available ? (S.update.version ? `Je dostupná verze ${esc(S.update.version)}.` : `Je dostupná nová verze (${n(S.update.available)} změn).`)
+          : S.update?.reason ? `<span class="st-warn">${esc(S.update.reason)}</span>` : "Máš nejnovější verzi Fotosortu."}</div>
+          ${S.update?.blocked ? `<div class="si-sub st-warn">${esc(S.update.blocked)}</div>` : ""}</div>
           ${S.update?.available ? `<button class="btn primary" data-act="update" ${S.update.blocked || S.updating ? "disabled" : ""}>Aktualizovat a restartovat</button>`
-            : '<button class="btn" data-act="check-upd">Zkontrolovat</button>'}</div>
+            : `<button class="btn" data-act="check-upd" ${S.update?.checking ? "disabled" : ""}>Zkontrolovat</button>`}</div>
       </div>`,
     about: () => `<div class="set-head">${ICON.info}<h2>O aplikaci</h2></div>
       <div class="set-list">
@@ -1861,6 +1908,10 @@ function renderSettings() {
           <button class="btn" data-act="setup-again">Spustit průvodce</button></div>
         <div class="set-item"><div><div class="si-title">Soukromí a zpracování</div><div class="si-sub">Veškeré třídění, AI i trénink běží lokálně na tvém PC bez odesílání fotek.</div></div>
           <span class="st-good" style="font-size:12.5px">100 % offline</span></div>
+        <div class="set-item"><div style="min-width:0"><div class="si-title">Odinstalovat Fotosort</div><div class="si-sub" style="overflow-wrap:anywhere">${S.init.uninstall
+          ? "Odebere aplikaci z počítače. Knihovna fotek zůstane."
+          : `Tahle kopie není nainstalovaná instalačkou, spouští se ze složky ${esc(S.init.appDir)}. Odinstalace není potřeba, stačí tu složku smazat.`}</div></div>
+          ${S.init.uninstall ? '<button class="btn danger" data-act="uninstall">Odinstalovat…</button>' : ""}</div>
       </div>`,
   };
 
@@ -2002,10 +2053,19 @@ async function act(name, el, e = {}) {
     case "settings-nav": S.settingsNav = el.dataset.val; renderSettings(); break;
     case "set-theme": S.theme = el.dataset.val; localStorage.setItem("fotosort.theme", S.theme); applyTheme(); renderSettings(); break;
     case "rv-bg-set": RV_PREFS.bg = el.dataset.bg; localStorage.setItem("fotosort.review", JSON.stringify(RV_PREFS)); renderSettings(); break;
-    case "check-upd": {
-      const u = await window.pywebview.api.check_update().catch(() => null);
-      S.update = u; toast(u?.available ? `Nová verze k dispozici (${n(u.available)} změn).` : "Máš nejnovější verzi Fotosortu.", true);
-      renderSettings(); break;
+    case "check-upd": checkUpdate(); break;
+    case "catalog": { const c = await call("choose_catalog"); if (c) { S.init.catalog = c; render(); } break; }
+    case "reinstall-gpu": {
+      const r = await call("reinstall_gpu");
+      if (r) toast("Fotosort se zavře, AI pro grafiku se nainstaluje v novém okně a pak se znovu otevře.", true);
+      break;
+    }
+    case "uninstall": uninstallDialog(); break;
+    case "do-uninstall": {
+      el.disabled = true; el.textContent = "Odinstalovávám…";
+      const r = await call("uninstall", !$("#un-data").checked);
+      if (r) toast("Fotosort se zavře a odinstaluje.", true); else { el.disabled = false; el.textContent = "Odinstalovat"; }
+      break;
     }
     case "setup-again": startSetup(); break;
     case "setup-skip": finishSetup(); break;
@@ -2028,7 +2088,7 @@ async function act(name, el, e = {}) {
       break;
     }
     case "comp": { const k = el.dataset.id; S.setup.comps[k] = el.checked; render(); break; }
-    case "download": await download(S.init.components.filter((c) => c.installed && !c.ready).map((c) => c.id)); break;
+    case "download": await download(S.init.components.filter((c) => !c.ready).map((c) => c.id)); break;
     case "open": call("open_path", el.dataset.path); break;
     case "lightroom": call("open_lightroom"); break;
     case "pick-cull": {
@@ -2049,7 +2109,7 @@ async function act(name, el, e = {}) {
       render(); refreshPreview(); break;
     }
     case "run-import": {
-      const r = await call("start_import", [...S.cuts], S.names.map((x) => x || ""), { ...S.opts, ai: S.opts.ai && S.init.ai });
+      const r = await call("start_import", [...S.cuts], Array.from(S.names, (x) => x || ""), { ...S.opts, ai: S.opts.ai && S.init.ai });
       if (r) { S.scanCard = ""; beginJob("import", S.cuts.size + 1); } break;
     }
     case "run-cull": {
@@ -2239,9 +2299,6 @@ window.addEventListener("pywebviewready", async () => {
   if (!S.init) return;
   S.opts.strictness = S.init.strictness;
   S.opts.ai = S.init.ai;
-  if (!S.init.settings.setup_done) { startSetup(); return; }
-  render();
-  loadAiInfo();
-  S.update = await window.pywebview.api.check_update().catch(() => null);
-  if (S.screen === "library") render(); else topbar();
+  if (!S.init.settings.setup_done) startSetup(); else { render(); loadAiInfo(); }
+  checkUpdate();
 });

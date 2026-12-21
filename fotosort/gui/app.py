@@ -18,7 +18,7 @@ from pathlib import Path
 
 import webview
 
-from .. import cards, cull, models, pipeline, prefs, review, similar, train, updater
+from .. import __version__, cards, cull, models, pipeline, prefs, review, similar, train, updater
 from .. import config as C
 from ..grouping import shooting_days, split_by_cuts, suggest_cuts
 from ..importer import Event, ImportAborted, check_free_space, library_index, run_import, split_new, total_bytes
@@ -56,8 +56,7 @@ class Api:
                   and importlib.util.find_spec("open_clip") is not None,
             "lightroom": C.LIGHTROOM_EXE.exists(),
             "lightroom_path": str(C.LIGHTROOM_EXE),
-            "catalog": bool(C.LIGHTROOM_CATALOG and C.LIGHTROOM_CATALOG.exists()),
-            "catalog_path": str(C.LIGHTROOM_CATALOG) if C.LIGHTROOM_CATALOG else "",
+            "catalog": self._catalog(),
             "strictness": C.DEFAULT_STRICTNESS,
             "model": train.model_info(),
             "models": train.list_models(),
@@ -65,6 +64,10 @@ class Api:
             "criteria": train.DEFAULT_CRITERIA,
             "settings": {**prefs.load(), "root": str(self._root), "by_year": self._by_year},
             "components": models.components(),
+            "version": __version__,
+            "uninstall": updater.uninstaller() is not None,
+            "appDir": str(updater.REPO),
+            "dataDir": str(updater.DATA_DIR),
         }
 
     def cards(self) -> list[dict]:
@@ -108,6 +111,20 @@ class Api:
         return {"exists": True, "events": len(dirs), "years": years[:1] + years[-1:],
                 "by_year": None if not dirs else nested * 2 >= len(dirs)}
 
+    def _catalog(self) -> dict:
+        path = prefs.lr_catalog()
+        return {"path": str(path or ""), "exists": bool(path and path.is_file()), "custom": bool(prefs.load()["lr_catalog"])}
+
+    def choose_catalog(self) -> dict:
+        """Katalog Lightroomu pro trénink (5 ★ a vlajky). Zrušení dialogu nic nemění."""
+        start = prefs.lr_catalog()
+        result = self._window.create_file_dialog(
+            webview.FileDialog.OPEN, directory=str(start.parent if start and start.parent.is_dir() else Path.home()),
+            file_types=("Katalog Lightroomu (*.lrcat)",))
+        if result:
+            prefs.save(lr_catalog=result[0])
+        return self._catalog()
+
     def save_settings(self, changes: dict) -> dict:
         data = prefs.save(**changes)
         if data["root"]:
@@ -118,12 +135,18 @@ class Api:
     def ai_info(self) -> dict:
         """Grafická karta pro AI (import torche trvá, proto ne v init)."""
         try:
-            import torch
-            if torch.cuda.is_available():
-                return {"device": "gpu", "name": torch.cuda.get_device_name(0)}
-            return {"device": "cpu", "name": ""}
+            return models.gpu_status()
         except Exception:
-            return {"device": "", "name": ""}
+            return {"device": "", "name": "", "problem": ""}
+
+    def reinstall_gpu(self) -> dict:
+        """Torch pro NVIDIA místo CPU: v okně konzole (zamčené DLL torche pustí až zavřená appka), pak znovu otevře."""
+        if self._job and self._job.is_alive():
+            return {"error": "Počkej, až doběhne import nebo třídění."}
+        subprocess.Popen([updater.python_console(), "-m", "fotosort", "ai", "aesthetic", "--gpu", "--pauza"],
+                         cwd=updater.REPO, creationflags=getattr(subprocess, "CREATE_NEW_CONSOLE", 0), close_fds=True)
+        threading.Timer(0.5, self._window.destroy).start()
+        return {"ok": True}
 
     def start_download(self, ids: list[str]) -> dict:
         return models.start_download(ids)
@@ -410,7 +433,16 @@ class Api:
             return {"error": "Počkej, až doběhne import nebo třídění."}
         result = updater.apply()
         if result.get("ok"):
-            updater.restart()
+            if not result.get("installer"):  # instalačka appku znovu otevře sama
+                updater.restart()
+            threading.Timer(0.5, self._window.destroy).start()
+        return result
+
+    def uninstall(self, keep_data: bool) -> dict:
+        if self._job and self._job.is_alive():
+            return {"error": "Počkej, až doběhne úloha."}
+        result = updater.uninstall(keep_data, self._root)
+        if result.get("ok"):
             threading.Timer(0.5, self._window.destroy).start()
         return result
 

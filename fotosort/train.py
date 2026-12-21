@@ -31,7 +31,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from . import config as C
-from . import lrcat, xmp
+from . import lrcat, prefs, xmp
 from .media import Shot, collect_photos
 from .naming import event_dirs, event_year
 
@@ -427,7 +427,7 @@ def run(root: Path, rep, crit: dict | None = None, name: str = "") -> dict:
     crit = criteria(crit)
     rep.log(f"Vybraná fotka: {describe(crit)}.")
     uses_catalog = crit["min_rating"] or crit["flag"]
-    catalog = lrcat.load(C.LIGHTROOM_CATALOG, rep) if uses_catalog else {}
+    catalog = lrcat.load(prefs.lr_catalog(), rep) if uses_catalog else {}
     events = [label_event(f, catalog, crit) for f in event_folders(root, crit["years"])]
     usable = [e for e in events if e.usable]
     exports = sum(e.exports for e in events)

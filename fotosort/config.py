@@ -2,7 +2,8 @@
 
 from pathlib import Path
 
-LIBRARY_ROOT = Path(r"C:\Users\jakub\OneDrive\Dokumenty\_Foto")
+# Jen výchozí návrh pro průvodce prvním spuštěním; skutečná cesta je v Nastavení (prefs.py).
+LIBRARY_ROOT = Path.home() / "Pictures" / "Fotky"
 
 # RAW běžných značek; náhled se bere z vloženého JPEG (rawpy/LibRaw). Sony, Nikon, Canon, Fuji,
 # Olympus/OM, Panasonic, Pentax, Samsung, Adobe DNG (i z mobilů).
@@ -42,7 +43,7 @@ DEFAULT_STRICTNESS = 2
 
 # Lightroom Classic pro tlačítko „Otevřít Lightroom“ v GUI.
 LIGHTROOM_EXE = Path(r"C:\Program Files\Adobe\Adobe Lightroom Classic\Lightroom.exe")
-# Katalog Lightroomu: trénink z něj čte 5 ★ a vlajky (jen z kopie, originál se nemění). None = jen XMP.
+# Výchozí katalog Lightroomu (jiný se vybere v průvodci / Nastavení): trénink z něj čte 5 ★ a vlajky (jen z kopie). None = jen XMP.
 LIGHTROOM_CATALOG = Path.home() / "Pictures" / "Lightroom" / "Lightroom Catalog.lrcat"
 
 # --- Technické třídění ---
