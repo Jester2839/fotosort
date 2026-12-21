@@ -159,7 +159,14 @@ window.fs = {
   },
 };
 
-function go(screen) { S.screen = screen; closeMenu(); render(); }
+const REDUCE = matchMedia("(prefers-reduced-motion: reduce)");
+const EASE = "cubic-bezier(0.22, 1, 0.36, 1)";
+function go(screen) {
+  const changed = screen !== S.screen;
+  S.screen = screen; closeMenu(); render();
+  // Nová obrazovka jemně najede, aby se obsah neprostřihl natvrdo.
+  if (changed) $("#screen").animate(REDUCE.matches ? { opacity: [0, 1] } : { opacity: [0, 1], transform: ["translateY(6px)", "none"] }, { duration: 180, easing: EASE });
+}
 async function goHome() { S.init = (await call("init")) || S.init; S.libSel.clear(); go("library"); }
 
 // --- horní lišta (48 px) --------------------------------------------------------------------
@@ -390,6 +397,7 @@ function renderSel() {
   $("#lib-scroll")?.classList.toggle("selecting", sel.size > 0);
   const foot = $("#lib-foot"); if (!foot) return;
   const k = sel.size, recs = S.init.recent.filter((r) => sel.has(r.path));
+  if (foot.classList.contains("bulk") !== k > 0) foot.animate({ opacity: [0, 1] }, { duration: 160, easing: EASE });
   foot.className = k ? "keys bulk" : "keys";
   if (k) {
     foot.innerHTML = `<b class="num" style="font-weight:600">${n(k)} ${plural(k, "vybraná akce", "vybrané akce", "vybraných akcí")}</b>
@@ -470,7 +478,7 @@ function cardTile(r) {
 
 const covers = new Map();
 const coverWanted = new Set(); let coverLoading = 0, coverObs = null;
-const coverImgs = (path) => (covers.get(path) || []).map((src) => `<img alt="" src="${src}">`).join("");
+const coverImgs = (path, fresh) => (covers.get(path) || []).map((src) => `<img alt="" src="${src}"${fresh ? ' class="in"' : ""}>`).join("");
 
 function coverObserve() {
   coverObs?.disconnect(); coverWanted.clear();
@@ -492,7 +500,7 @@ async function coverPump() {
       const res = await Promise.all(ids.map((id) => window.pywebview.api.thumb(path, id, 480).catch(() => ({}))));
       covers.set(path, res.map((r) => r.src).filter(Boolean));
       const m = document.querySelector(`[data-cover="${CSS.escape(path)}"]`);
-      if (m) m.insertAdjacentHTML("afterbegin", coverImgs(path));
+      if (m) m.insertAdjacentHTML("afterbegin", coverImgs(path, true));
     })().finally(() => { coverLoading--; coverPump(); });
   }
 }
@@ -723,7 +731,7 @@ function renderImportSide() {
 }
 
 const dayCache = new Map();
-const dayImgs = (i) => (dayCache.get(i) || ["", "", ""]).map((src) => (src ? `<img alt="" src="${src}">` : "<i></i>")).join("");
+const dayImgs = (i, fresh) => (dayCache.get(i) || ["", "", ""]).map((src) => (src ? `<img alt="" src="${src}"${fresh ? ' class="in"' : ""}>` : "<i></i>")).join("");
 async function dayThumbs() {
   const sc = S.scan;
   for (let i = 0; i < sc.days.length; i++) {
@@ -731,7 +739,7 @@ async function dayThumbs() {
     const r = (await window.pywebview.api.day_thumbs(i).catch(() => null)) || [];
     if (S.scan !== sc) return;
     dayCache.set(i, r);
-    const box = document.querySelector(`[data-day="${i}"]`); if (box) box.innerHTML = dayImgs(i);
+    const box = document.querySelector(`[data-day="${i}"]`); if (box) box.innerHTML = dayImgs(i, true);
   }
 }
 
@@ -1277,7 +1285,7 @@ function rvInspector() {
   }).catch(() => {});
   if (keeper && !bigSrc(keeper)) window.pywebview.api.thumb(v.folder, keeper.id, 480).then((r) => {
     if (!r.src) return; thumbs.set(keeper.name, r.src);
-    const ph = box.querySelector(".pair .ph"); if (ph) ph.innerHTML = `<img alt="" src="${r.src}">`;
+    const ph = box.querySelector(".pair .ph"); if (ph) ph.innerHTML = `<img alt="" class="in" src="${r.src}">`;
   }).catch(() => {});
 }
 
@@ -1327,7 +1335,7 @@ async function pump() {
       const tile = document.querySelector(`#rv-grid .tile[data-id="${CSS.escape(id)}"] .ph`);
       if (r.src) {
         thumbs.set(id, r.src);
-        if (tile) tile.insertAdjacentHTML("afterbegin", `<img alt="" src="${r.src}">`);
+        if (tile) tile.insertAdjacentHTML("afterbegin", `<img alt="" class="in" src="${r.src}">`);
       } else if (tile) tile.innerHTML = '<span class="ph-err">Náhled nejde načíst</span>';
     }).catch(() => {}).finally(() => { loading--; pump(); });
   }
@@ -1592,7 +1600,14 @@ function rvKey(e) {
 // --- dialogy (vč. Dokončit kontrolu… a Klávesové zkratky ?) ---------------------------------
 
 function modal(html) {
-  $("#modal").innerHTML = html ? `<div class="backdrop" data-act="close-modal-bg">${html}</div>` : "";
+  const box = $("#modal"), old = box.querySelector(":scope > .backdrop");
+  if (html && old) { box.querySelector("#menu")?.remove(); old.innerHTML = html; } // dialog → dialog bez nového zatmavení
+  else if (html) box.innerHTML = `<div class="backdrop" data-act="close-modal-bg">${html}</div>`;
+  else {
+    // Zavřený dialog dobledne mimo #modal, takže aplikace ho hned bere jako zavřený.
+    if (old) { old.inert = true; document.body.append(old); old.animate({ opacity: [1, 0] }, { duration: 140, easing: EASE }).finished.then(() => old.remove()); }
+    box.innerHTML = "";
+  }
   $("#modal").querySelector("button.primary, button.danger-solid, button")?.focus();
 }
 function closeModal() {
