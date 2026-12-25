@@ -27,6 +27,8 @@ OutputBaseFilename=Fotosort-Setup-{#AppVersion}
 SetupIconFile=..\fotosort\gui\fotosort.ico
 UninstallDisplayIcon={app}\app\fotosort\gui\fotosort.ico
 UninstallDisplayName=Fotosort
+; Po instalaci pošle Průzkumníku SHCNE_ASSOCCHANGED: bez toho drží v mezipaměti starou ikonu ze stejné cesty.
+ChangesAssociations=yes
 Compression=lzma2/max
 SolidCompression=yes
 WizardStyle=modern
