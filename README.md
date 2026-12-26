@@ -2,6 +2,8 @@
 
 # Fotosort
 
+> Telefonní appka na fotky sponzorů ze zápasu je samostatný projekt ve složce [`sponzori/`](sponzori/README.md), s desktopovým Fotosortem nemá nic společného.
+
 Fotosort zkopíruje fotky z SD karty do přehledné knihovny a hrubě je roztřídí, abys v Lightroomu Classic
 procházel jen to, co stojí za to. Neostré snímky, série a zavřené oči odloží stranou, zbytek ohodnotí
 lokální AI a nejlepší fotky označí hvězdičkami. Všechno běží v počítači, nic se neposílá na internet
