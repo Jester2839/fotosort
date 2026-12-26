@@ -20,7 +20,7 @@ def test_prefs_roundtrip(tmp_path, monkeypatch):
     monkeypatch.setattr(prefs, "PATH", tmp_path / "nastaveni.json")
     assert prefs.load() == prefs.DEFAULTS
     prefs.save(root="D:\\Foto", by_year=False, nesmysl=1)
-    assert prefs.load() == {"root": "D:\\Foto", "by_year": False, "setup_done": False, "done": []}
+    assert prefs.load() == {"root": "D:\\Foto", "by_year": False, "setup_done": False, "done": [], "lr_catalog": ""}
 
 
 def test_manual_done(tmp_path, monkeypatch):

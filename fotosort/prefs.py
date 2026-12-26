@@ -4,11 +4,14 @@ from __future__ import annotations
 
 import json
 import os
+from pathlib import Path
 
+from . import config as C
 from .models import MODEL_DIR
 
 PATH = MODEL_DIR.parent / "nastaveni.json"
-DEFAULTS = {"root": "", "by_year": True, "setup_done": False, "done": []}  # done: akce ručně označené jako hotové
+# done: akce ručně označené jako hotové; lr_catalog: "" = výchozí katalog Lightroomu (config.py)
+DEFAULTS = {"root": "", "by_year": True, "setup_done": False, "done": [], "lr_catalog": ""}
 
 
 def load() -> dict:
@@ -25,6 +28,12 @@ def save(**changes) -> dict:
     tmp.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
     os.replace(tmp, PATH)
     return data
+
+
+def lr_catalog():
+    """Katalog Lightroomu z Nastavení, jinak výchozí umístění (Path, nebo None = jen XMP)."""
+    picked = load()["lr_catalog"]
+    return Path(picked) if picked else C.LIGHTROOM_CATALOG
 
 
 def _key(path: str) -> str:

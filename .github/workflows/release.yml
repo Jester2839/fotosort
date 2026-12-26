@@ -1,0 +1,60 @@
+# Windows instalačka Fotosortu.
+# - tag v* (např. git tag v1.0.1 && git push origin v1.0.1) → build a nahrání do GitHub Releases
+# - ruční spuštění (Actions → Release → Run workflow) → totéž, tag v<__version__> vytvoří samo
+# - pull request → jen build na zkoušku (instalačka v artefaktech běhu)
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  pull_request:
+    paths: ["installer/**", ".github/workflows/release.yml", "requirements.txt", "fotosort/**"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Verze
+        shell: pwsh
+        run: |
+          $v = python -c "import fotosort; print(fotosort.__version__)"
+          if ($env:GITHUB_REF_TYPE -eq "tag" -and "v$v" -ne $env:GITHUB_REF_NAME) {
+            throw "Tag $env:GITHUB_REF_NAME neodpovídá verzi v fotosort/__init__.py ($v)"
+          }
+          "VERSION=$v" >> $env:GITHUB_ENV
+
+      - name: Sestavit instalačku
+        shell: pwsh
+        run: installer\build.ps1 -Version $env:VERSION
+
+      - name: Zkouška AI komponenty Zavřené oči (pip + model) v přibaleném Pythonu
+        shell: pwsh
+        working-directory: build\dist\app
+        run: |
+          ..\python\python.exe -m fotosort ai eyes
+          if ($LASTEXITCODE) { throw "fotosort ai eyes selhal" }
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Fotosort-Setup-${{ env.VERSION }}
+          path: build/Fotosort-Setup-*.exe
+
+      - name: GitHub Release
+        if: github.event_name != 'pull_request'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ env.VERSION }}
+          target_commitish: ${{ github.sha }}
+          name: Fotosort ${{ env.VERSION }}
+          files: build/Fotosort-Setup-*.exe
+          generate_release_notes: true
