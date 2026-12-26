@@ -9,12 +9,6 @@ class Line(val text: String, val top: Int, val bottom: Int)
 
 class Scored(val id: Long, val sharp: Double, val lines: List<Line>)
 
-enum class Mode(val label: String, val blur: Boolean, val dupes: Boolean) {
-    BOTH("Ostrost i série", true, true),
-    BLUR("Jen ostrost", true, false),
-    DUPES("Jen série", false, true),
-}
-
 // Vyladěno na 122 fotkách LED mantinelu (test ZapasTest): žádný sponzor se neztratí při různých nastaveních.
 private const val ANCHOR_SHARE = 0.4 // slovo na ≥ 40 % fotek alba = statický banner nad diváky
 private const val ANCHOR_SIM = 0.85
@@ -83,9 +77,8 @@ fun bestOfGroup(photos: List<Scored>, keys: List<Set<String>>): IntArray {
     return IntArray(photos.size) { best.getValue(root(it)) }
 }
 
-/** Co jde do „Smazat“. Nejlepší fotka každého sponzora zůstane vždy, i když je rozmazaná. */
-fun pick(photos: List<Scored>, best: IntArray, mode: Mode, blurBelow: Double): List<Scored> =
-    photos.filterIndexed { i, p -> best[i] != i && (mode.dupes || mode.blur && p.sharp < blurBelow) }
+/** Co jde do „Smazat“: všechno kromě nejlepší fotky každého sponzora. */
+fun pick(photos: List<Scored>, best: IntArray): List<Scored> = photos.filterIndexed { i, _ -> best[i] != i }
 
 /** Rozptyl Laplaciánu šedotónového obrazu: čím nižší, tím víc rozmazané. */
 fun lapVar(g: IntArray, w: Int, h: Int): Double {

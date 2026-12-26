@@ -15,17 +15,15 @@ class ZapasTest {
     private val best = bestOfGroup(photos, sponsorKeys(photos))
 
     @Test
-    fun everySponsorKeepsAtLeastOnePhotoInEveryMode() {
-        for (mode in Mode.entries) {
-            val moved = pick(photos, best, mode, blurBelow = 1e9).map { it.id.toInt() }.toSet()
-            val kept = labels.filterKeys { it !in moved }.values.toSet()
-            assertEquals("$mode: ztracení sponzoři", labels.values.toSet() - kept, emptySet<String>())
-        }
+    fun everySponsorKeepsAtLeastOnePhoto() {
+        val moved = pick(photos, best).map { it.id.toInt() }.toSet()
+        val kept = labels.filterKeys { it !in moved }.values.toSet()
+        assertEquals("ztracení sponzoři", emptySet<String>(), labels.values.toSet() - kept)
     }
 
     @Test
     fun mostDuplicatesAreRemoved() {
-        val moved = pick(photos, best, Mode.DUPES, blurBelow = 0.0).size
+        val moved = pick(photos, best).size
         // 122 fotek, 51 sponzorů → ideál 71; prototyp v Pythonu odstranil 50
         assertTrue("odstraněno jen $moved", moved >= 45)
     }

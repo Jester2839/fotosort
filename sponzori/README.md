@@ -3,14 +3,11 @@
 Samostatná telefonní appka na fotky LED mantinelu ze zápasu. **Není to desktopový Fotosort**, jen bydlí ve stejném repu.
 
 Vybereš album s fotkami ze zápasu. Appka na každé fotce přečte text sponzora na LED pásu a fotky stejného
-sponzora seskupí. Pak přesune do alba `Smazat` (pokud ho už máš, použije jeho složku):
+sponzora seskupí. Od každého sponzora nechá jednu fotku a ostatní přesune do alba `Smazat` (pokud ho už máš,
+použije jeho složku).
 
-- **Ostrost i série:** od každého sponzora nechá jednu fotku, ostatní přesune.
-- **Jen ostrost:** přesune rozmazané fotky (práh posuvníkem).
-- **Jen série:** jako první režim, ale bez ohledu na ostrost.
-
-Ve všech režimech platí: **od každého sponzora zůstane aspoň jedna fotka**, i když je rozmazaná. Zůstane ta,
-na které je text sponzora nejlíp čitelný (pak ta nejostřejší). Nic se nemaže, mazání uděláš sám v Galerii.
+Zůstane ta, na které je text sponzora nejlíp čitelný (při shodě ta nejostřejší). Dej jí album **jen s fotkami
+LED pásu**: jiné fotky a screenshoty se stejným sponzorem by považovala za duplicity. Nic se nemaže, mazání uděláš sám v Galerii.
 
 ## Jak to poznává sponzora
 

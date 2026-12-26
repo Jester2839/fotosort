@@ -15,7 +15,7 @@ android {
         targetSdk = 35
         ndk { abiFilters += "arm64-v8a" } // jen 64bit ARM telefony (S25); ML Kit jinak přibalí všechny architektury
         // Verzi měníš jen tady; versionCode se z ní dopočítá (1.2.3 → 10203), workflow z ní udělá release.
-        versionName = "2.0.0"
+        versionName = "2.1.0"
         versionCode = versionName!!.split(".").fold(0) { acc, p -> acc * 100 + p.toInt() }
     }
 

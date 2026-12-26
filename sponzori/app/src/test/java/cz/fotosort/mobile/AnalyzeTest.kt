@@ -31,8 +31,6 @@ class AnalyzeTest {
         assertEquals(listOf(setOf("MIROS"), setOf("MIROS"), setOf("PUMA")), keys.take(3))
         val best = bestOfGroup(photos, keys)
         // jediná fotka PUMA zůstane, i když je nejrozmazanější
-        assertEquals(listOf(1L), pick(photos, best, Mode.BOTH, blurBelow = 1000.0).map { it.id })
-        assertEquals(listOf(1L), pick(photos, best, Mode.BLUR, blurBelow = 100.0).map { it.id })
-        assertEquals(listOf(1L), pick(photos, best, Mode.DUPES, blurBelow = 1000.0).map { it.id })
+        assertEquals(listOf(1L), pick(photos, best).map { it.id })
     }
 }
