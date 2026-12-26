@@ -31,6 +31,7 @@ jobs:
           VER=$(sed -n 's/.*versionName = "\(.*\)".*/\1/p' sponzori/app/build.gradle.kts)
           TAG="sponzori-v$VER"
           gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" \
+            --latest=false \
             --target "$GITHUB_SHA" \
             --title "Sponzoři (Android) v$VER" \
             --notes "Stáhni sponzori-v$VER.apk a nainstaluj přes starou verzi."
